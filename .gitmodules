@@ -1,3 +1,15 @@
 [submodule "components/openrct2/OpenRCT2"]
 	path = components/openrct2/OpenRCT2
 	url = https://github.com/OpenRCT2/OpenRCT2
+[submodule "port-kit"]
+	path = port-kit
+	url = https://github.com/annejan/tanmatsu-port-kit
+[submodule "components/openrct2/zlib"]
+	path = components/openrct2/zlib
+	url = https://github.com/madler/zlib
+[submodule "components/openrct2/json"]
+	path = components/openrct2/json
+	url = https://github.com/nlohmann/json
+[submodule "components/openrct2/SDL"]
+	path = components/openrct2/SDL
+	url = https://github.com/libsdl-org/SDL

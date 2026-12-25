@@ -8,6 +8,10 @@
 // out is never overwritten by the next few loads.
 #include "rct_store.h"
 
+#ifdef RCT_TANMATSU
+extern "C" void rct_host_log(const char* line);
+#endif
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -73,6 +77,10 @@ namespace
 
     void Fail(const char* what)
     {
+#ifdef RCT_TANMATSU
+        rct_host_log("rct_store:");
+        rct_host_log(what);
+#endif
         fprintf(stderr, "rct_store: %s\n", what);
         abort();
     }

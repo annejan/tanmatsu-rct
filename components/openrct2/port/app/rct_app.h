@@ -1,0 +1,37 @@
+// SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// What the files of port/app share.
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+void rct_input_start(void);
+void rct_input_stop(void);
+
+// Back to the launcher on a task of its own (the power button's second press).
+void rct_leave_now(void);
+
+// Loads the engine from `path` into the plugin area and runs its
+// constructors. On failure: false, with a text for the player in `error`.
+bool rct_plugin_load(const char* path, char* error, size_t error_size);
+// Runs the loaded engine until the game ends; its return value.
+int  rct_plugin_run(void);
+
+// Pictures since the last call, and the time the app spent on them.
+typedef struct {
+    uint32_t pictures;
+    uint32_t convert_us;  // 8 bits to the panel's colours, all pictures
+    uint32_t wait_us;     // waiting for the panel to let go of a picture
+    uint32_t between_us;  // the longest time between two pictures
+} rct_video_stats_t;
+void rct_video_take_stats(rct_video_stats_t* out);
+void rct_video_stop(void);
+// Writes the picture on the panel, at half size, as a PPM file.
+bool rct_video_save(const char* path);
+
+// Debug builds (rct_autotest.c). A key or a mouse button: a person plays,
+// no time limit.
+void rct_autotest_person(void);

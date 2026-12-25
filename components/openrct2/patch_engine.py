@@ -52,6 +52,154 @@ const rct_g1_element* gfx_get_g1_element(int32_t image_id)
 static const rct_g1_element* gfx_get_g1_element_stored(int32_t image_id)
 {""", 1),
     ],
+    # --- The engine's log lines go to the port (the card on the badge) ---
+    "src/openrct2/Diagnostic.cpp": [
+        ("static void diagnostic_print(", 'extern "C" void rct_host_log(const char* line);\nstatic void diagnostic_print(', 1),
+        ("""    auto stream = diagnostic_get_stream(level);
+    if (stream == stdout)
+        Console::WriteLine("%s%s", prefix.c_str(), msg.c_str());
+    else
+        Console::Error::WriteLine("%s%s", prefix.c_str(), msg.c_str());
+""", """#ifdef RCT_TANMATSU
+    rct_host_log((prefix + msg).c_str());
+#else
+    auto stream = diagnostic_get_stream(level);
+    if (stream == stdout)
+        Console::WriteLine("%s%s", prefix.c_str(), msg.c_str());
+    else
+        Console::Error::WriteLine("%s%s", prefix.c_str(), msg.c_str());
+#endif
+""", 1),
+    ],
+    # --- The C library of the badge ---
+    "src/openrct2/core/FileStream.cpp": [
+        ("#if defined(__linux__) && !defined(__ANDROID__)", "#if defined(__linux__) && !defined(__ANDROID__) && !defined(RCT_TANMATSU)", 1),
+    ],
+    "src/openrct2/platform/Platform.Posix.cpp": [
+        ("#    include <sys/stat.h>\n", """#    include <sys/stat.h>
+
+#    ifdef RCT_TANMATSU
+// No other programs to run.
+static FILE* popen(const char*, const char*)
+{
+    return nullptr;
+}
+static int pclose(FILE*)
+{
+    return -1;
+}
+#    endif
+""", 1),
+    ],
+    # --- No 16 MB block for every chunk that is decoded ---
+    # Upstream allocates the largest size a chunk may have and lets the
+    # operating system leave the unused pages out. The badge has no such
+    # pages: a chunk gets a block of twice its packed size, doubled until it
+    # fits, and a chunk with a known destination is decoded straight into it.
+    "src/openrct2/rct12/SawyerChunkReader.h": [
+        ("    static void* AllocateLargeTempBuffer();",
+         """    static void* AllocateLargeTempBuffer();
+    static uint8_t* DecodeGrowing(const void* src, const sawyercoding_chunk_header& header, size_t& length);""", 1),
+    ],
+    "src/openrct2/rct12/SawyerChunkReader.cpp": [
+        ("""                auto buffer = static_cast<uint8_t*>(AllocateLargeTempBuffer());
+                try
+                {
+                    size_t uncompressedLength = DecodeChunk(buffer, MAX_UNCOMPRESSED_CHUNK_SIZE, compressedData.get(), header);
+""", """                size_t uncompressedLength = 0;
+                auto buffer = DecodeGrowing(compressedData.get(), header, uncompressedLength);
+                try
+                {
+""", 1),
+        ("""        auto buffer = static_cast<uint8_t*>(AllocateLargeTempBuffer());
+        sawyercoding_chunk_header header{ CHUNK_ENCODING_RLE, compressedDataLength };
+        size_t uncompressedLength = DecodeChunk(buffer, MAX_UNCOMPRESSED_CHUNK_SIZE, compressedData.get(), header);
+        if (uncompressedLength == 0)
+        {
+            throw SawyerChunkException(EXCEPTION_MSG_ZERO_SIZED_CHUNK);
+        }
+""", """        sawyercoding_chunk_header header{ CHUNK_ENCODING_RLE, compressedDataLength };
+        size_t uncompressedLength = 0;
+        auto buffer = DecodeGrowing(compressedData.get(), header, uncompressedLength);
+        if (uncompressedLength == 0)
+        {
+            FreeLargeTempBuffer(buffer);
+            throw SawyerChunkException(EXCEPTION_MSG_ZERO_SIZED_CHUNK);
+        }
+""", 1),
+        ("""void SawyerChunkReader::ReadChunk(void* dst, size_t length)
+{
+    auto chunk = ReadChunk();
+""", """uint8_t* SawyerChunkReader::DecodeGrowing(const void* src, const sawyercoding_chunk_header& header, size_t& length)
+{
+    for (size_t capacity = std::max<size_t>(header.length * 2, 4096);; capacity *= 2)
+    {
+        capacity = std::min(capacity, MAX_UNCOMPRESSED_CHUNK_SIZE);
+        auto buffer = static_cast<uint8_t*>(std::malloc(capacity));
+        if (buffer == nullptr)
+        {
+            throw std::runtime_error("Unable to allocate large temporary buffer.");
+        }
+        try
+        {
+            length = DecodeChunk(buffer, capacity, src, header);
+            if (length != 0 && length < capacity)
+            {
+                auto fitted = static_cast<uint8_t*>(std::realloc(buffer, length));
+                if (fitted != nullptr)
+                    buffer = fitted;
+            }
+            return buffer;
+        }
+        catch (const SawyerChunkException&)
+        {
+            std::free(buffer);
+            if (capacity >= MAX_UNCOMPRESSED_CHUNK_SIZE)
+                throw;
+        }
+    }
+}
+
+void SawyerChunkReader::ReadChunk(void* dst, size_t length)
+{
+    // Straight into the destination when the chunk fits there: the park's
+    // 4.6 MB of game state is not in memory twice.
+    {
+        uint64_t originalPosition = _stream->GetPosition();
+        try
+        {
+            auto header = _stream->ReadValue<sawyercoding_chunk_header>();
+            if (header.length < MAX_UNCOMPRESSED_CHUNK_SIZE && header.encoding <= CHUNK_ENCODING_ROTATE)
+            {
+                auto compressedData = std::make_unique<uint8_t[]>(header.length);
+                if (_stream->TryRead(compressedData.get(), header.length) == header.length)
+                {
+                    size_t decoded = DecodeChunk(dst, length, compressedData.get(), header);
+                    if (decoded != 0)
+                    {
+                        std::fill_n(static_cast<uint8_t*>(dst) + decoded, length - decoded, 0x00);
+                        return;
+                    }
+                }
+            }
+        }
+        catch (const std::exception&)
+        {
+        }
+        _stream->SetPosition(originalPosition);
+    }
+    auto chunk = ReadChunk();
+""", 1),
+        ("""        static_cast<uint8_t*>(AllocateLargeTempBuffer()), &FreeLargeTempBuffer);
+    auto immLength = DecodeChunkRLE(immBuffer.get(), MAX_UNCOMPRESSED_CHUNK_SIZE, src, srcLength);
+""", """        static_cast<uint8_t*>(std::malloc(std::min(MAX_UNCOMPRESSED_CHUNK_SIZE, dstCapacity * 2 + 4096))), &FreeLargeTempBuffer);
+    if (immBuffer == nullptr)
+    {
+        throw std::runtime_error("Unable to allocate large temporary buffer.");
+    }
+    auto immLength = DecodeChunkRLE(immBuffer.get(), std::min(MAX_UNCOMPRESSED_CHUNK_SIZE, dstCapacity * 2 + 4096), src, srcLength);
+""", 1),
+    ],
     "src/openrct2/object/ImageTable.cpp": [
         ('#include "ObjectFactory.h"', '#include "ObjectFactory.h"\n#include "../drawing/rct_store.h"', 1),
         ("""    RequiredImage(const rct_g1_element& orig)
@@ -98,6 +246,13 @@ def main():
         for name in names:
             path = os.path.join(folder, name)
             files[os.path.relpath(path, OVERLAY)] = read(path)
+
+    # The engine is one task on the badge and a plugin there has no
+    # thread-local storage: these variables become plain ones. The painting
+    # threads stay off (multi_threading in config.ini, off by default).
+    for rel, data in files.items():
+        if rel.startswith("src/openrct2") and rel.endswith((".cpp", ".h", ".hpp")) and b"thread_local " in data:
+            files[rel] = data.replace(b"thread_local ", b"")
 
     wrong = 0
     for rel, edits in PATCHES.items():

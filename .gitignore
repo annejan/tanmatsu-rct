@@ -2,3 +2,13 @@ gamedata/
 host/
 build/
 upstream/
+managed_components/
+sdkconfig
+sdkconfig_*
+sdkconfig.old
+dependencies.lock
+.IDF_PATH
+.IDF_TOOLS_PATH
+badgelink
+__pycache__
+*.bak

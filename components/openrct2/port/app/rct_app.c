@@ -1,0 +1,295 @@
+// SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The game's task on the badge: unpacks the archives on the card, looks for
+// the game data, loads the engine (rct_plugin.c) and runs it. Around it: a
+// heartbeat line every 10 s, the small services that the engine asks of the
+// app (rct_host.h), and the way back to the launcher.
+// From tanmatsu-settlers2's s2_tanmatsu.cpp.
+
+#include <errno.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "badge_hid_host.h"
+#include "bsp/device.h"
+#include "bsp/power.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_pthread.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
+#include "freertos/task.h"
+#include "rct_app.h"
+#include "rct_host.h"
+#include "rct_tanmatsu.h"
+#include "tpk_crashlog.h"
+#include "tpk_display.h"
+#include "tpk_profiler.h"
+#include "tpk_sdlog.h"
+#include "unpack.h"
+
+static const char TAG[] = "rct";
+
+// The engine was written for a PC's stack: 8 MB there. Paths of 260 bytes
+// and a few nested loaders are the deepest it goes.
+#define GAME_STACK    (256 * 1024)
+#define QUIT_TIMEOUT  10000000
+
+static TaskHandle_t game_task;
+static rct_fatal_fn show_fatal;
+static uint32_t     frame_tick_us, frame_draw_us, frame_count;
+
+// ---- What the engine asks of the app (rct_host.h) ----
+
+void rct_host_log(const char* line) {
+    ESP_LOGI("openrct2", "%s", line);
+}
+
+int64_t rct_host_time_us(void) {
+    return esp_timer_get_time();
+}
+
+void rct_host_sleep_ms(unsigned ms) {
+    vTaskDelay(pdMS_TO_TICKS(ms));
+}
+
+void rct_host_alive(void) {
+    tpk_crashlog_progress();
+}
+
+int* rct_host_errno(void) {
+    return &errno;
+}
+
+void rct_host_memory(unsigned* psram_free, unsigned* psram_block, unsigned* internal_free) {
+    *psram_free    = (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    *psram_block   = (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+    *internal_free = (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+}
+
+void* rct_host_alloc(size_t bytes) {
+    return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+}
+
+void rct_host_frame_stats(unsigned tick_us, unsigned draw_us) {
+    frame_tick_us += tick_us;
+    frame_draw_us += draw_us;
+    frame_count++;
+}
+
+// ---- The app ----
+
+static void alloc_failed(size_t size, uint32_t caps, const char* function) {
+    static int64_t window_us;
+    static int     lines;
+    const int64_t  now = esp_timer_get_time();
+    if (now - window_us > 1000000) {
+        window_us = now;
+        lines     = 0;
+    }
+    if (++lines > 5) {
+        return;
+    }
+    ESP_LOGW(TAG, "Allocation of %u bytes (caps 0x%x) failed in %s; internal %u free, PSRAM %u free (block %u)",
+             (unsigned)size, (unsigned)caps, function ? function : "?", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+}
+
+static void fatal(const char* text) {
+    tpk_crashlog_pause(true);
+    tpk_sdlog_flush();
+    rct_input_stop();
+    show_fatal(text);
+    rct_tanmatsu_quit();
+}
+
+static bool exists(const char* path) {
+    struct stat st;
+    return stat(path, &st) == 0;
+}
+
+static void unpack_progress(const char* name, unsigned percent) {
+    static int64_t last;
+    tpk_crashlog_progress();
+    const int64_t now = esp_timer_get_time();
+    if (now - last < 250000 && percent < 100) {
+        return;
+    }
+    last = now;
+    rct_screen_progress("Unpacking the game's files. This is done once and takes some minutes.", name, percent);
+}
+
+static void prepare_files(void) {
+    const int unpacked = rct_unpack_archives(RCT_GAME_DIR, unpack_progress);
+    if (unpacked < 0) {
+        static char text[320];
+        snprintf(text, sizeof(text),
+                 "The files on the SD card could not be unpacked:\n%s\n\n"
+                 "Is there enough free space on the card? The next start tries it again.",
+                 rct_unpack_error());
+        fatal(text);
+    }
+    if (unpacked > 0) {
+        ESP_LOGI(TAG, "Unpacked %d archives", unpacked);
+        rct_screen_show("Loading...", "Power button: leave the game");
+    }
+    if (!exists(RCT_GAME_DIR "/Data/g1.dat")) {
+        fatal("Game data not found.\n\n"
+              "Copy the folders Data, ObjData and Scenarios of RollerCoaster Tycoon 2 to the folder\n" RCT_FOLDER
+              "\non the SD card. With RollerCoaster Tycoon Classic: make them from its Assets folder with "
+              "tools/make-data.py, as the README of this app says.");
+    }
+    if (!exists(RCT_GAME_DIR "/openrct2/g2.dat")) {
+        fatal("The files of OpenRCT2 are missing:\n" RCT_FOLDER "/openrct2\n\n"
+              "Make them with tools/make-data.py, as the README of this app says, and copy the result to the folder\n"
+              RCT_FOLDER);
+    }
+    mkdir(RCT_GAME_DIR "/user", 0777);
+}
+
+#ifndef RCT_RELEASE
+static void heartbeat_task(void* arg) {
+    (void)arg;
+    int64_t last = esp_timer_get_time();
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(10000));
+        const int64_t now     = esp_timer_get_time();
+        const float   seconds = (float)(now - last) / 1e6f;
+        last                  = now;
+        rct_video_stats_t v;
+        rct_video_take_stats(&v);
+        const uint32_t n     = frame_count ? frame_count : 1;
+        const uint32_t ticks = frame_tick_us, draws = frame_draw_us;
+        frame_tick_us = frame_draw_us = frame_count = 0;
+        ESP_LOGI(TAG,
+                 "alive: %.1f pictures/s; ms a picture: engine update %.1f, engine draw %.1f, to the panel's colours %.1f, "
+                 "wait for the panel %.1f; longest gap %u ms",
+                 (double)(v.pictures / seconds), (double)(ticks / 1e3f / n), (double)(draws / 1e3f / n),
+                 (double)(v.pictures ? v.convert_us / 1e3f / v.pictures : 0.0f),
+                 (double)(v.pictures ? v.wait_us / 1e3f / v.pictures : 0.0f), (unsigned)(v.between_us / 1000));
+        ESP_LOGI(TAG, "alive: internal %u free (lowest %u), PSRAM %u free (block %u, lowest %u); game stack left %u",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
+                 (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM),
+                 game_task != NULL ? (unsigned)uxTaskGetStackHighWaterMark(game_task) : 0u);
+        tpk_sdlog_sync();
+    }
+}
+#endif
+
+static void game_main(void* arg) {
+    (void)arg;
+    game_task = xTaskGetCurrentTaskHandle();
+    // Threads that the engine or the C++ library start: a stack in PSRAM.
+    esp_pthread_cfg_t cfg = esp_pthread_get_default_config();
+    cfg.stack_size        = 64 * 1024;
+    cfg.stack_alloc_caps  = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    cfg.pin_to_core       = 1;
+    cfg.prio              = 4;
+    cfg.inherit_cfg       = true;
+    esp_pthread_set_cfg(&cfg);
+
+    prepare_files();
+    ESP_LOGI(TAG, "Loading the engine: PSRAM %u free (block %u)", (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+    tpk_sdlog_flush();
+    static char error[320];
+    if (!rct_plugin_load(RCT_PLUGIN, error, sizeof(error))) {
+        fatal(error);
+    }
+    rct_screen_show("Loading the park...", "Power button: leave the game");
+#ifndef RCT_RELEASE
+    tpk_profiler_start(game_task, 0);  // the last minute, for port-kit/tools/profile_report.py
+#endif
+    ESP_LOGI(TAG, "Starting the engine");
+    tpk_sdlog_flush();
+    const int result = rct_plugin_run();
+    ESP_LOGI(TAG, "The engine ended with %d", result);
+    if (result != 0) {
+        fatal("The game stopped on an error.\n\nThe log on the SD card says more:\n" RCT_FOLDER "/rct-log.txt");
+    }
+    rct_tanmatsu_quit();
+}
+
+static void leave_main(void* arg) {
+    (void)arg;
+    rct_tanmatsu_quit();
+}
+
+void rct_leave_now(void) {
+    ESP_LOGW(TAG, "Leaving without the game");
+    if (xTaskCreatePinnedToCore(leave_main, "rct-leave", 8192, NULL, 7, NULL, 1) != pdPASS) {
+        bsp_device_restart_to_launcher();
+    }
+}
+
+void rct_tanmatsu_start(rct_fatal_fn fatal_message) {
+    show_fatal = fatal_message;
+    heap_caps_register_failed_alloc_callback(alloc_failed);
+    rct_input_start();
+#ifndef RCT_RELEASE
+    xTaskCreatePinnedToCore(heartbeat_task, "rct-heartbeat", 6144, NULL, 2, NULL, 1);
+#endif
+    tpk_crashlog_watch();
+    if (xTaskCreatePinnedToCoreWithCaps(game_main, "rct-game", GAME_STACK, NULL, 5, NULL, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) !=
+        pdPASS) {
+        tpk_crashlog_pause(true);
+        rct_input_stop();
+        show_fatal("Not enough memory to start the game.");
+    }
+}
+
+static void restart_now(void* arg) {
+    (void)arg;
+    bsp_device_restart_to_launcher();
+}
+
+void rct_tanmatsu_quit(void) {
+    static atomic_flag quitting = ATOMIC_FLAG_INIT;
+    if (atomic_flag_test_and_set(&quitting)) {
+        for (;;) {
+            vTaskDelay(portMAX_DELAY);
+        }
+    }
+    tpk_crashlog_pause(true);
+    ESP_LOGI(TAG, "Quitting to the launcher");
+    // When a step below hangs, the badge still goes back.
+    const esp_timer_create_args_t args  = {.callback = restart_now, .name = "rct-quit"};
+    esp_timer_handle_t            timer = NULL;
+    if (esp_timer_create(&args, &timer) == ESP_OK) {
+        esp_timer_start_once(timer, QUIT_TIMEOUT);
+    }
+    tpk_sdlog_flush();
+#ifndef RCT_RELEASE
+    tpk_profiler_stop(RCT_GAME_DIR "/rct-profile.bin");
+#endif
+    // The game's task must not draw or read the card while the rest stops.
+    if (game_task != NULL && game_task != xTaskGetCurrentTaskHandle()) {
+        vTaskSuspend(game_task);
+    }
+    rct_video_stop();
+    rct_input_stop();
+    if (badge_hid_deinit() == ESP_OK) {
+        bsp_power_set_usb_host_boost_enabled(false);
+    }
+    tpk_sdlog_flush();
+    tpk_sdlog_stop();
+    bsp_device_restart_to_launcher();
+    for (;;) {
+        vTaskDelay(portMAX_DELAY);
+    }
+}
+
+void __wrap_exit(int status) {
+    ESP_LOGI(TAG, "exit(%d)", status);
+    rct_tanmatsu_quit();
+    for (;;) {
+    }
+}
