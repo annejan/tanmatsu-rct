@@ -350,6 +350,11 @@ static size_t RepeatSize(const uint8_t* src, size_t srcLength)
 """, 1),
         ('#include "Context.h"\n', '#include "Context.h"\n\n#include "drawing/rct_store.h"\n', 1),
     ],
+    # --- Objects are loaded one after the other, not by a thread a core ---
+    "src/openrct2/object/ObjectManager.cpp": [
+        ('    template<typename T, typename TFunc> static void ParallelFor(const std::vector<T>& items, TFunc func)\n    {\n        auto partitions = std::thread::hardware_concurrency();\n        auto partitionSize = (items.size() + (partitions - 1)) / partitions;\n        std::vector<std::thread> threads;\n        for (size_t n = 0; n < partitions; n++)\n        {\n            auto begin = n * partitionSize;\n            auto end = std::min(items.size(), begin + partitionSize);\n            threads.emplace_back(\n                [func](size_t pbegin, size_t pend) {\n                    for (size_t i = pbegin; i < pend; i++)\n                    {\n                        func(i);\n                    }\n                },\n                begin, end);\n        }\n        for (auto& t : threads)\n        {\n            t.join();\n        }\n    }\n\n',
+         '    template<typename T, typename TFunc> static void ParallelFor(const std::vector<T>& items, TFunc func)\n    {\n        // No threads. Upstream divides by std::thread::hardware_concurrency(),\n        // which may be 0: a RISC-V division by zero does not trap, the loop\n        // then runs no thread at all, and no object is loaded without any\n        // error.\n        for (size_t i = 0; i < items.size(); i++)\n        {\n            func(i);\n        }\n    }\n\n', 1),
+    ],
     "src/openrct2/object/ImageTable.cpp": [
         ('#include "ObjectFactory.h"', '#include "ObjectFactory.h"\n#include "../drawing/rct_store.h"', 1),
         ("""    RequiredImage(const rct_g1_element& orig)

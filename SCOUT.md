@@ -351,3 +351,33 @@ All of Classic's `Assets` is 357 MB.
 Everything on the badge: the plugin link of a C++ engine with exceptions, the real free PSRAM, the speed of
 code that runs from PSRAM, the speed of small reads from the card in the middle of a draw, the write speed of
 the 20 MB pack at each load. On the PC: a park after hours of play, the windows, sound, saving.
+
+# Part 3: on the badge (2026-12-25)
+
+The route of part 2 was built and run. Verdict: **go, as a first run**. Forest Frontiers loads and is drawn
+on the badge; nobody played it. The story of the five runs and every number are in NOTES.md, "Build list"
+and "On the badge". Against the budget of part 2:
+
+| Part | Part 2, on paper | On the badge (run 5) |
+|---|---|---|
+| App in flash | "ESP-IDF and the loader" | 887,408 bytes, 14 AppFS pages |
+| Engine code and constants in PSRAM | 6.0 MB | 5.18 MB (code 3.09, constants 1.57, unwind tables 0.52) |
+| `.bss` | 7.0 MB (4.4 MB with 256-byte slots) | 5.09 MB with 320-byte entity slots |
+| Heap in play with the 2 MB cache | about 9.5 MB | 12.4 MB (20.31 MB free before the plugin, 7.91 MB in play) |
+| Lowest free PSRAM while the park loads | "at the limit" | 4.18 MB |
+| Pictures a second | not estimated | 31.5 with the park, 37.1 on the title screen |
+| Load of the park | not estimated | 141.6 s |
+
+What part 2 did not see, and the badge showed:
+
+- The heap in play is 2.9 MB more than the paper said: the app's two RGB565 pictures (1.5 MB) and the
+  8-bit picture were not in the PC number.
+- Three faults that the PC build of the same patched tree could not show: the ELF hash of 9 characters, an
+  object in a zip with PNG pictures (libzip and libpng were stubs on the badge only), and
+  `std::thread::hardware_concurrency()` = 0 with a division that does not trap on RISC-V.
+- The load time. 20 MB of sprites are written to the pack file at every load, and each ride's vehicles are
+  drawn once to measure them, which reads them back from the card.
+- The largest cost in play is not the engine: 44.5 % of the game task is the app's palette conversion of
+  the whole 800x480 picture, about 28 % is the engine.
+
+Still not verified: see NOTES.md, "Not verified".

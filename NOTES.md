@@ -1,54 +1,230 @@
-# RollerCoaster Tycoon (OpenRCT2) on the Tanmatsu: notes
+# RollerCoaster Tycoon 2 (OpenRCT2 v0.3.5.1) on the Tanmatsu: notes
 
-State: scouted on the PC, 2026-12-25. **Verdict: no-go** (memory and code size). The numbers are in SCOUT.md.
-No port was started, and nothing ran on the badge.
+State, 2026-12-25: a first run. The engine runs on the badge as a plugin in PSRAM, loads the scenario
+Forest Frontiers and draws it at 31.5 pictures a second, with 7.9 MB of PSRAM free. The load takes 141 s.
+Nobody played: no ride was built, no key or mouse button was pressed. Sound, saving and the full game data
+are not done. The numbers of the scouts are in SCOUT.md.
 
 ## The human's answers
 
 - 2026-12-25: "Cannon Fodder 1 and 2 from GoG in Downloads . . and so is RCT . . let's go on both".
-  Not watching; no questions asked. Open questions are at the end of this file.
+- 2026-12-25, after the no-go of current OpenRCT2: "Rct2 with old defaults sounds fun", "Closer to original
+  too ;-)". So the goal is RollerCoaster Tycoon 2 at its original limits.
+- 2026-12-25, about game data: "let them copy their data a bit coordinated since I'm not there to put SD in
+  PC". Data goes over badgelink, one worker at a time, the smallest set first.
+- 2026-12-25, about AppFS: "Have it uninstall after test or clean AppFS for me". The tanmatsu tools that I
+  may use have no uninstall, so `com.annejan.rct` is still installed; see the open questions.
+- Not watching; no questions asked. Open questions are at the end of this file.
 
 ## Decisions
 
-- Upstream: OpenRCT2/OpenRCT2 `develop` at 9de72181 (2026-12-25), GPL-3.0 (`upstream/licence.txt`),
-  shallow clone in `upstream/` (git-ignored during the scout; a submodule only after a go).
-- Game data: the owner's GOG installers, unpacked with innoextract (not run) into `gamedata/classic`
-  (RCT Classic 2.13.665) and `gamedata/rct1` (RCT Deluxe 1.20). Both git-ignored.
-- OpenRCT2 accepts RCT Classic as base data: `classifyGamePath()` looks for `Assets/g1.dat`
-  (`upstream/src/openrct2/platform/Platform.Common.cpp:147-166`, `Platform.h:118`), and reads its
-  `.pob` objects and `.sea` scenarios (`object/ObjectRepository.cpp:74`, `scenario/ScenarioRepository.cpp:125`).
-- All builds and tests on one core (`taskset -c 3`, `-j1`), trees in `host/`.
+- Engine: OpenRCT2 tag `v0.3.5.1` (61c67afc, 2021-11-21), GPL-3.0. It is the last release with RCT2's own
+  limits (10,000 entities, a 256 x 256 map, 255 rides, the SV6 park file). `develop` is a no-go (SCOUT.md,
+  part 1): 158 MB of heap in play.
+- Upstream is an unchanged submodule (`components/openrct2/OpenRCT2`). All changes are made at configure
+  time by `components/openrct2/patch_engine.py` into the build folder, and by files in `port/overlay`.
+- The engine is not in the app. It is `rct.plg`, 5.2 MB, loaded from `/sd/rct` into a static PSRAM array of
+  the app (after tanmatsu-scummvm's plugins). The app (0.89 MB in AppFS) holds ESP-IDF, the C and C++
+  libraries, the port kit and the loader. Reason: 3.1 MB of code and 1.6 MB of constants do not fit the
+  3.2 MB that an app's code may take.
+- Sprites stay on the card. `rct_store` keeps one index entry a sprite, reads `g1.dat` and `g2.dat` by
+  offset, appends the sprites of loaded objects to `/sd/rct/user/sprites.pak`, and holds a 2 MB ring cache.
+  Three PC screenshots (Forest Frontiers, Diamond Heights, Megaworld Park) are pixel-equal to upstream's.
+- No libzip, libpng, ICU, OpenSSL, SDL, freetype, duktape, no threads. zlib is a submodule. `rct_mini` reads
+  zip and PNG on zlib (the `.parkobj` objects); `port/plugin/unicode/` is a fake ICU for UTF-8 and
+  Windows-1252; `rct_sdl.cpp` is the part of SDL that the windows code calls.
+- An entity slot is 320 bytes on the badge, not 512 (the largest entity, a guest, is 304 bytes as RV32;
+  `rct_stubs.cpp` has the `static_assert`). 10,000 slots: 3.2 MB, was 5.1 MB.
+- Game data: RCT Classic's `Assets` (the owner's GOG installer, unpacked with innoextract, not run) under the
+  names that RCT2 has: `Data/g1.dat`, `ObjData/*.pob`, `Scenarios/*.sea`. `tools/make-data.py` makes the
+  archives for the card from a list of files; the app unpacks `rct-N.tgz` at its first start.
+- `-fsigned-char` is not set, against the skill's rule for code from x86. OpenRCT2 has ARM builds, where
+  `char` is unsigned as well, and the one park loads and draws; it is a full rebuild to change.
+- All builds and tests on one core (`taskset -c 3`, `-j1`), trees in `host/` and `build/`.
 
 ## Badge protocol
 
-No badge command was given yet.
+- Before every claim: `badge_status`. A claim of another holder is not mine, whatever "(yours)" says: wait
+  and read again every 2 minutes. Holder name `rct-port`, claims of 15 minutes or less, release after,
+  badge left in badgelink mode.
+- AppFS: `com.annejan.rct`, 14 pages (93 pages of 64 KB were free after the install). Other apps are not mine
+  to delete.
+- SD card: only `/sd/rct`. `rct.plg` goes there again with every app build (the app refuses a plugin that
+  was linked against another ELF).
+- Uploads: 65 to 73 KB/s. The set for one park is 17.0 MB in two archives, 4.1 minutes; the plugin is
+  1.3 minutes.
+- A run without a person: `/sd/rct/autotest.txt` holds the seconds; the app saves `/sd/rct/shot.ppm`
+  (400x240) and leaves for the launcher. `/sd/rct/verbose.txt` beginning with a "v" gives `--verbose`.
+- After a crash the next start of the app only writes the crash record to `/sd/rct/rct-log.txt` and goes
+  back to the launcher. Plugin addresses (0x48......) resolve with `build/tanmatsu/rct.plg.elf`.
 
 ## Build list
 
-- none yet (PC scout builds only, in `host/`).
+| Build | What | Result on the badge |
+|---|---|---|
+| `a5e55db` | second scout: v0.3.5.1 and the sprite store on the PC | PC only: fits on paper |
+| `88b6838` | first badge build: app + plugin | not run |
+| run 1, `fecaba4` + `--verbose` | first start | 2 archives unpacked in 67 s; plugin refused: the app compared 64 characters of the ELF hash, ESP-IDF gives 9 |
+| run 2 | hash fix, picture start at 800x480 | plugin loads in 0.70 s, 116 constructors in 37 ms, a C++ exception thrown and caught in the plugin, title screen at 37.1 pictures/s; the park failed: a 3.8 MB block with 4.1 MB free |
+| run 3, `65c39b9` less zip and PNG | memory work | 20.3 MB free before the plugin (was 18.3); park failed on `[ICECR1] Object not found`: a `.parkobj` (zip with PNG) |
+| run 4, `65c39b9` | `rct_mini` zip and PNG | object index made in 87 s; `Load access fault` in `PathElement::ShouldDrawPathOverSupports()`: no object was loaded (division by `hardware_concurrency()` = 0) |
+| run 5, this commit | objects loaded in a plain loop | Forest Frontiers loads in 141 s and is drawn, 31.5 pictures/s, 240 s without a fault, leaves for the launcher |
 
-## Measured so far (PC only)
+## Measured on the PC (one core, headless)
 
-- Heap in play, smallest scenario: 158.3 MB; peak RSS 214 MB. Largest ready-made park: 215.3 MB, 310 MB.
-- `GameState_t` is one 73.6 MB block before a park loads; sprites in RAM 46 to 94 MB.
-- A tick: 0.47 M (Diamond Heights) to 2.49 M (Megaworld) host instructions; a full 800x480 redraw 17.5 to 49 M.
-- RV32 `-Os` trial link, engine and windows, no libraries: 7,463,367 bytes of flash image, `.data` 330,702,
-  `.bss` 3,078,600.
+"PC only" in every report. Details and the method: SCOUT.md, part 2.
+
+- Upstream v0.3.5.1 unchanged: heap in play 53.2 MB (Forest Frontiers), 56.6 MB (Diamond Heights); peak
+  RSS 86, 90 and 144 MB (Megaworld Park). A tick: 0.31 M host instructions. A full 800x480 redraw: 8.5 M,
+  25.7 M and 36.7 M.
+- With the store and the memory patches (64-bit pointers, 2 MB cache): heap peak while Forest Frontiers
+  loads 20.0 MB, 16.6 MB after (was 130 MB and 53.2 MB). 4.6 MB of the peak is the park file's own record
+  (`rct_s6_data`), there until the import is done.
+- Sprite bytes that one 800x480 view touches: 78 KB, 423 KB, 992 KB for the three parks.
+- Three screenshots pixel-equal to upstream's after every patch; a load and one view of Forest Frontiers
+  under valgrind memcheck: 0 errors.
+- `rct_mini` against Python's zipfile and Pillow: 1,777 checks (30 `.parkobj` of the objects package and
+  made pictures of nine kinds), 0 different, under ASan and UBSan.
+
+## On the badge (run 5, Forest Frontiers, 2026-12-25)
+
+- App 887,408 bytes, 14 AppFS pages. Plugin file 5,245,200 bytes; 10,331,696 bytes in memory (code
+  3,087,808, constants 1,574,044, unwind tables 515,727, `.bss` 5,086,496) in an area of 10,616,832.
+- PSRAM free before the plugin loads 20,307,216 bytes; in play 7.91 MB free, largest block 5.1 MB; lowest
+  during the load and the first picture 4.18 MB. Internal RAM 318 KB free. Game stack: 219 KB of 256 KB left.
+- Plugin read from the card in 707 ms (7.4 MB/s), 116 constructors in 26 ms.
+- From the engine's start to the first picture: 141.6 s. About 9 s start-up (sprite index, languages,
+  object list), about 90 s for the 260 objects (read, decode, sprites written to the pack file), about
+  40 s for the import and the first drawn view. Not profiled.
+- First start only: 67 s to unpack the two archives (36.5 MB), 87 s to make the object index (339 files).
+- In play: 31.5 pictures a second (30.2 to 31.7 over 80 s), longest gap between two pictures 48 to 97 ms
+  (387 ms at the first). Title screen without a park: 37.1.
+- Where the game task's time goes in play (60 s of 10 ms samples, `rct-profile.bin`): 44.5 % in the app's
+  8-bit to RGB565 conversion of the whole picture (14.2 ms a picture), about 28 % in the engine, about
+  12 % in FreeRTOS mutex calls (the sprite store locks a `std::recursive_mutex` for each sprite).
+- The picture that the app saved shows the toolbars, the scenario's objective window, the park's trees and
+  paths, the date and the money: `host/badge/shot-run5.png` (git-ignored).
+- A USB mouse was on the badge and was recognised (5 buttons, wheel). Nobody moved it.
+
+## Not verified
+
+- Play: no ride was built, no guest followed, no window used, no park saved. Run 5 had the park on the panel
+  for 98 s, with nobody at the badge.
+- Whether the game runs at its 40 ticks a second: the engine's own tick and draw times are not counted yet
+  (`rct_host_frame_stats` is not called; the log says 0.0 for both).
+- The pointer by USB mouse and the keys: the code is there (`rct_input.c`, `rct_sdl.cpp`) and the mouse is
+  recognised; no event was sent. The exit to the launcher is verified by the automatic test's time limit
+  only, not by the power button.
+- Sound: there is none (a dummy audio context).
+- Larger parks. Megaworld Park needs 30 MB of heap on the PC with a 4 MB cache; it will not load.
+- A long session: the pack file grows with every object that loads and is made new at every start. Its
+  size on the card read 0 bytes after the run (the file was not closed); on the PC it is 19.9 MB.
+- The `RCT_TANMATSU`-only paths of the patches (the list of object sprites that grows by 8,192, the map
+  that grows by 8,192 elements) ran on the badge only as far as one park's load goes.
+- What happens when the card is full, or when memory runs out in play (an allocation that fails throws).
+
+## What is next
+
+1. Load time: keep the pack file between runs (a list of the objects in it by checksum), read an object's
+   file once, do not draw a ride's vehicles to measure them when the sizes are in the pack's list.
+2. Convert only the rectangles that the engine drew (it keeps a dirty grid); drop the mutex in the store.
+3. The engine's tick and draw times in the log; a person at the badge with a mouse.
+4. Sound (`css1.dat` effects first), saving to `/sd/rct/user/save`, the full data set.
 
 ## Lessons for the skill
 
-- OpenRCT2 (RollerCoaster Tycoon 2 engine) is a no-go for the badge: 158 MB of heap in play with the smallest scenario, of which a 73.6 MB `GameState_t` (65,535 entities of 512 bytes, a `std::vector` for each of 1001 x 1001 tiles, 1,000 rides of 16 KB) and 46 MB of sprites held whole in RAM; 7.5 MB as RV32 `-Os` before any library. The CPU would do: 0.5 to 2.5 M host instructions a tick at 40 ticks a second, 18 to 49 M for a full 800x480 redraw. Source: SCOUT.md, "Measured numbers" (this repository, the scout commit). Badge: no. Belongs: choosing.md, "Hard signs", row "A modern rewrite with raised limits", next to KeeperFX; and SKILL.md's or choosing.md's list of scouted no-gos.
-- Read `sizeof` of the engine's state struct and its limit constants before any build: `kMaxEntities = 65535` times a 512-byte union and a map limit of 1001 gave the verdict in ten minutes of reading; the one-hour build only confirmed it. A `-O0 -g` compile of one probe file and `gdb -batch -ex 'p sizeof(T)'` gives the sizes without a full build. Source: upstream `src/openrct2/entity/EntityRegistry.h:25-65`, `world/MapLimits.h:20`; SCOUT.md. Badge: no. Belongs: choosing.md, "The check, in order", step 6.
-- Callgrind with `--toggle-collect=<function>` counts only the thread that is inside that function. OpenRCT2 paints in a job pool, and a frame came out as 3.5 M instructions where it is 35 M with `multithreading = false`. Switch the engine's worker threads off before counting a frame. Source: SCOUT.md, "Measured numbers"; upstream `interface/Viewport.cpp:909-987`. Badge: no. Belongs: diagnostics.md, "Test on the host first".
-- For a code-size scout, a full cross build is not needed: compile every source file to an RV32 object with the host's library headers borrowed into one include folder (zip, png, zstd, ICU, SDL2), then one trial link with `--gc-sections,-e,main,--unresolved-symbols=ignore-all`. 629 of 635 files of OpenRCT2 compiled that way in about 25 minutes on one core, with `int32_t` forced to `int` (`-U__INT32_TYPE__ -D__INT32_TYPE__=int`) as tanmatsu-dk2 did. Source: `scout/rv32-objects.sh`. Badge: no. Belongs: choosing.md, "Build natively first".
-- A GOG installer of RollerCoaster Tycoon Classic unpacks with `innoextract` to an `Assets` folder (357 MB, `.pob` objects, `.sea` scenarios, one `g1.dat`), and OpenRCT2 takes it as base data when `game_path` in `config.ini` names the folder above `Assets`; `openrct2-cli set-rct2` refuses it because it checks only `Data/g1.dat`. OpenRCT2 also needs its own `objects.zip` (assets.json) or every scenario fails with "Object not found". Source: upstream `platform/Platform.Common.cpp:147-166`; SCOUT.md, "The game data". Badge: no. Belongs: choosing.md, step 8 (game data), as an example.
+- A modern rewrite with raised limits may have an old release that still has the game's limits, and the
+  changelog names it. OpenRCT2 `develop` needs 158 MB of heap; `v0.3.5.1`, the last release that writes the
+  original SV6 park file, needs 53 MB unchanged and 17 MB with the sprites left on the card. Find the tag
+  with `grep -n "limit\|file format" distribution/changelog.txt`, then check `sizeof` and the limit
+  constants in that tag. Source: SCOUT.md, "Which version"; commit `a5e55db`. Badge: yes (run 5: the park
+  loads with 7.9 MB free). Belongs: choosing.md, "Hard signs", row "A modern rewrite with raised limits":
+  add "look for the last release before the limits were raised".
+- Before a sprite cache is designed, log which sprites one drawn view touches: add a line to the engine's
+  one "get sprite" function that writes index and size, draw views across the map, sum the unique bytes.
+  RCT2: 78 KB to 1 MB a view of 16.5 MB + 20 to 64 MB loaded, so a 2 MB ring is enough. Source:
+  `scout/patches/v0.3.5.1-sprite-log.patch`, `scout/sprite-sweep.sh`. Badge: yes (31.5 pictures/s with the
+  2 MB ring). Belongs: choosing.md, the memory step, or performance.md, "data that does not fit in RAM".
+- `std::thread::hardware_concurrency()` is 0 on the badge, and a RISC-V division by zero does not trap.
+  OpenRCT2 splits its object loading over that many threads: `size / 0` gave a huge number, the loop made
+  no thread, no object was loaded and nothing said so; the first drawn path read a null object. On x86 the
+  same code stops with SIGFPE. Search an engine for `hardware_concurrency`, `std::thread` and `std::async`
+  before the first run, and make each a plain loop. Source: `patch_engine.py` (ObjectManager.cpp); badge
+  run 4 and 5. Badge: yes. Belongs: symptoms (build or crash table): "a null object or an empty list after
+  a load that reported no error", and toolchain.md next to the `char` row.
+- A handle in a pointer field needs a limit below the lowest address that the process uses. On a non-PIE
+  x86-64 program the image starts at 0x00400000, so "below 0x01000000 is a handle" took a real pointer for
+  a handle. Source: `port/overlay/src/openrct2/drawing/rct_store.h`. Badge: no. Belongs: performance.md,
+  where a cache with handles is described; else diagnostics.md.
+- `strace -f -e trace=openat` of a headless load and one drawn view gives the smallest data set that a
+  game needs: 604 files and 36.5 MB of RCT Classic's 357 MB for one park, 17.0 MB packed, 4 minutes over
+  badgelink. Source: `tools/make-data.py`, SCOUT.md, "The data that one scenario needs". Badge: yes (the
+  set unpacked in 67 s and the park loaded from it). Belongs: the tanmatsu skill, where game data over
+  badgelink is described; and port-game SKILL.md, sharing the badge.
+- A C++ engine as a PSRAM plugin can throw and catch: keep `.eh_frame` and `.gcc_except_table` in the
+  plugin's link script, end `.eh_frame` with a zero word, and have the loader call
+  `__register_frame_info(eh_frame_start, &object)` before the constructors. `std::runtime_error` thrown in
+  the plugin was caught in the plugin on the badge. 5.2 MB loads from the card in 0.7 s. Source:
+  `components/openrct2/plugin/plugin.ld`, `port/app/rct_plugin.c`; badge run 2. Badge: yes. Belongs: the
+  place that describes the scummvm plugin method (port-game references, "engine larger than the app's
+  code room").
+- A plugin has no thread-local storage. Remove `thread_local` at configure time, and make the removed word
+  `static` inside a function: a `thread_local` buffer that a function returns a pointer to becomes an
+  automatic variable otherwise, and the PC build of the same patched tree crashed on it. `errno` is TLS
+  too: redirect it to a function of the app in a forced header that comes before the C++ headers, or the
+  app's link fails on `TLS init function for errno`. Source: `patch_engine.py` (the `thread_local` pass),
+  `port/plugin/rct_prefix.h`; commit `fecaba4`. Badge: yes (runs). Belongs: same place as the plugin
+  method.
+- ESP-IDF's `esp_app_get_elf_sha256()` gives 9 characters by default
+  (`CONFIG_APP_RETRIEVE_LEN_ELF_SHA`), not 64. A plugin check that compares the whole hash refuses every
+  plugin. Compare `strlen()` of what the app got. Source: `port/app/rct_plugin.c`; badge run 1. Badge: yes.
+  Belongs: same place as the plugin method.
+- Build the patched tree for the PC as well, with upstream's own CMake, and compare screenshots with the
+  unpatched build pixel by pixel after every patch. It found the `thread_local` crash, a wrong handle limit
+  and a broken patch before any badge time was spent. Compare pixels, not files: two PNG files of one
+  picture differed in metadata. Its limit: the PC build linked the real libzip and libpng and real threads,
+  so the two faults of runs 3 and 4 passed it. Give the PC build the badge's stubs too. Source:
+  `tools/host/build.sh`. Badge: no. Belongs: diagnostics.md, "Test on the host first".
+- Code written for a PC allocates the largest size and lets the operating system leave the pages out: the
+  chunk reader of OpenRCT2 took 16 MB for every chunk, twice for one encoding. Massif on the PC shows it
+  as the peak (130 MB while a 0.5 MB park file loads); on the badge it is one failed 3.8 MB allocation.
+  Count the decoded size first. Also: a `std::vector` that grows by `emplace_back()` holds the old and the
+  new block at each doubling; reserve the count. Source: `patch_engine.py` (SawyerChunkReader,
+  S6Importer); badge run 2. Badge: yes. Belongs: performance.md or diagnostics.md, memory.
+- Look at the heap peak of a load, not only at the heap in play, and at what is alive at the peak that the
+  load does not need: the sprite cache, the picture of the loading text, a vector at twice its size. The
+  cache is now made at the first read and given back while a park loads. Peak on the PC 25.2 MB to
+  20.0 MB; on the badge the lowest free PSRAM of a load went from "fails" to 4.2 MB. Source:
+  `rct_store_rest()`, `rct_app.c`, commit `65c39b9`. Badge: yes. Belongs: same.
+- A dependency that was cut as "not needed" may be needed by one data file. libzip and libpng were stubs,
+  and one object of Forest Frontiers (`rct2.icecr1.parkobj`) is a zip with PNG pictures: "Object not
+  found" on the badge only. List the data files by type before cutting. A zip reader and a PNG reader on
+  zlib are 480 lines and can be tested on the PC against zipfile and Pillow. Source:
+  `port/plugin/rct_mini.cpp`, `tools/host/test-mini.sh`; badge run 3. Badge: yes. Belongs: choosing.md,
+  the dependencies step.
+- A file on the card cannot be removed over badgelink with the MCP tools. A switch that is "the file
+  exists" stays on for ever: let the file's first character be the switch. An index file that must be
+  made again: upload a few bytes over it. Source: `rct_engine.cpp` (verbose.txt); badge run 4 (the object
+  index). Badge: yes. Belongs: the tanmatsu skill, badgelink file transfer.
+- The port kit's profile of a plugin: run `tools/profile_report.py` twice, once with `application.elf`
+  and once with the plugin's ELF; each resolves its own addresses and shows the other's as `??`. Source:
+  `host/badge/profile-run5.bin` (not kept in git). Badge: yes. Belongs: port-kit README or diagnostics.md,
+  the profiler.
+- `.gitignore` with `host/` also ignores `tools/host/`. Write `/host/` for a folder at the top. Source:
+  commit `d067957`. Badge: no. Belongs: SKILL.md, repository layout, one line.
 
 ## Open questions for the owner
 
-- The verdict is no-go. Is the fork route wanted anyway (limits set back to RCT2's, a sprite cache reading
-  from the card, code overlays in PSRAM)? My estimate is still about 30 MB against 25 MB: SCOUT.md, "What a
-  go would need".
-- `gamedata/` holds 1.1 GB of unpacked game files and `host/` 0.35 GB of build trees. Both are git-ignored.
-  May they be deleted now that the scout is done? I kept them so the numbers can be repeated.
-- Do you know an open engine for RollerCoaster Tycoon 1 that is not OpenRCT2? I did not search; RCT1 ran in
-  16 MB.
+- The data on the card is the set for one park (Forest Frontiers, 36.5 MB of 357 MB). The whole `Assets`
+  folder takes about 85 minutes over badgelink; by card reader it is a copy of `gamedata/classic/Assets`
+  under the names in README.md. Do you want that, and when?
+- `com.annejan.rct` (14 pages) is still in AppFS: I have no tool to remove my own app. It can go, or stay
+  for a playtest with the mouse.
+- The load takes 141 s. Is that worth work before anything else, or first a playtest?
+- Sound: RCT2's `css*.dat` are 60 MB of music and effects. Effects only first?
+- A park larger than Forest Frontiers may not fit (7.9 MB is free with this one; Megaworld Park needs
+  about 13 MB more on the PC). Is "the small and middle parks" enough?
+- The name in the launcher is "RollerCoaster Tycoon 2", the slug `com.annejan.rct`. The data is RCT
+  Classic's. Is that the name you want?
+- `gamedata/` (1.1 GB), `host/` (0.5 GB) and `upstream/` (the `develop` clone of the first scout) are
+  git-ignored and kept so the numbers can be repeated. The trees of the first scout's builds are deleted.
