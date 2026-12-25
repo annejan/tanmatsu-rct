@@ -240,3 +240,114 @@ R=~/Projects/tanmatsu-rct; export XDG_CONFIG_HOME=$R/host/xdg HOME=$R/host/xdg; 
 /usr/bin/time -v taskset -c 3 ./openrct2-cli simulate "$R/gamedata/classic/Assets/diamond heights.sea" 20000
 taskset -c 3 ./openrct2-cli screenshot "$R/gamedata/classic/Assets/diamond heights.sea" out.png 800 480
 ```
+
+---
+
+# Second scout: OpenRCT2 v0.3.5.1, "RCT2 with its old limits" (2026-12-25)
+
+The owner's answer to the no-go above: "Rct2 with old defaults sounds fun". So: the last OpenRCT2 that still
+has RollerCoaster Tycoon 2's own limits, plus a sprite store that leaves the pixels on the card.
+
+**Verdict: fits on paper, by a small margin; go for a first run on the badge.** PC only so far.
+
+## Which version (read: `distribution/changelog.txt`, the tags, the sources)
+
+- **v0.3.5.1** (`61c67afc`, 2021-11-21) is the last release before 0.4.0, "New save format with increased
+  limits". It has RCT2's limits: 10,000 entities (`world/Entity.h:14`), a 256 x 256 map, 255 rides
+  (`ride/Ride.h:47`), 0x30000 tile elements (`rct2/RCT2.h:31-32,59`). It needs no original executable (that
+  ended with 0.1.0, 2017). An entity slot is 512 bytes here too (`world/Sprite.h:24`), not 256.
+- It is not "still C": the tree was all C++ by v0.1.2 (2018; 390 `.cpp`, no `.c`). v0.3.5.1 has 550 `.cpp`
+  files, 587,000 lines, C++17.
+- **RCT Classic**: `g1.dat` and the objects are taken since 0.1.2, `.sea` scenarios since 0.3.0. But this
+  version looks only for `Data/g1.dat` (`config/Config.cpp:852`; "Fully support RCT Classic as a base install
+  path" came in 0.4.2). Classic's `Assets` folder under the name `Data` works: on the PC a folder of links
+  (`host/rct2view/{Data,ObjData,Scenarios,Tracks}`, all to `gamedata/classic/Assets`); on the card the folder
+  gets that name. Three Classic scenarios load, run and draw (ran). The owner has no RCT2 itself.
+- It builds unchanged with GCC 16 when eight standard headers are force-included and `-Werror` is off (ran).
+- Its own objects package is v1.0.21 (3.2 MB zip, 339 of its JSON files used by Forest Frontiers).
+
+## Measured (PC, one core, `-O2`, headless, upstream unchanged)
+
+| Scenario | Peak RSS | Heap in play | of it sprites | Instructions a tick | a full redraw 800x480 | 400x240 |
+|---|---|---|---|---|---|---|
+| Forest Frontiers | 86 MB | 53.2 MB | 41.9 MB | not counted | 8.5 M | 2.7 M |
+| Diamond Heights | 90 MB | 56.6 MB | 44.9 MB | 0.31 M | 25.7 M | 8.0 M |
+| Megaworld Park | 144 MB | not taken | | not counted | 36.7 M | not taken |
+
+Static data on top of the heap: `.bss` 7.8 MB on x86-64 (the entity list is 5.1 MB of it).
+The load peak is 130 MB of heap, 100 MB of it one buffer (`SawyerChunkReader::AllocateLargeTempBuffer`, 96 MB
+asked for and mostly never touched): that has to become small on the badge.
+
+RV32 `-Os` trial link as before (engine and windows, no libraries; 5 small files of 472 missing):
+`.text` 3,339,836, `.rodata` 1,625,012, unwind tables 622,633: **flash image 5,587,481 bytes**;
+`.data` 83,276; `.bss` 7,005,864 (entity list 5,120,000, spatial index 786,444, scrolling text 666,624).
+Sizes on RV32: `Peep` 184 bytes, `Staff` 208, `Vehicle` 248, `Ride` 1,408, a sprite index entry 20.
+
+## How many sprite bytes a view touches (ran; `scout/patches/v0.3.5.1-sprite-log.patch`, `scout/sprite-sweep.sh`)
+
+Each sprite that `gfx_get_g1_element()` hands out while a view is drawn, counted once, with its pixel bytes:
+
+| Scenario | One view 800x480 | One view 400x240 |
+|---|---|---|
+| Forest Frontiers | 35 sprites, 78 KB | 20 sprites, 39 KB |
+| Diamond Heights | 501 sprites, 423 KB | 236 sprites, 202 KB |
+| Megaworld Park | 1,125 sprites, 992 KB | 625 sprites, 586 KB |
+
+Megaworld drawn from 441 camera positions, a grid over the whole map at 800x480: 11,482 different sprites,
+**13.96 MB**, of the 16.5 MB of `g1.dat` plus 71 MB of object sprites that the park holds. The largest single
+view on that grid: 774 sprites, 797 KB. So a cache of 2 to 4 MB holds several whole views, and a scroll
+brings in a small part of one view at a time. Windows and text were not in these pictures.
+
+## The sprite store (written, and run on the PC)
+
+`components/openrct2/port/overlay/src/openrct2/drawing/rct_store.{h,cpp}`, put in by
+`components/openrct2/patch_engine.py` with 9 edits in two upstream files (the submodule is unchanged):
+- `g1.dat` and `g2.dat`: only the index is read; a sprite's `offset` becomes a handle (a number below 4 MB,
+  where no program has data) that names the file position and the length.
+- Object sprites: `ImageTable::AddImage()` appends the pixels to a pack file on the card and keeps a handle.
+  The pack starts again when no object is loaded.
+- `gfx_get_g1_element()` resolves a handle to a copy of the element whose `offset` points into a ring of
+  cached pixels (4 MB in the test). A pointer stays good for the next 768 KB of loads, which covers the up
+  to three sprites of one draw call.
+
+Result, the same three screenshots as the unchanged build (ran):
+
+| Scenario | Picture | Heap in play, with a 4 MB cache and the 4.6 MB import object still held | Peak RSS | Pack file |
+|---|---|---|---|---|
+| Forest Frontiers | every pixel equal | 18.8 MB (was 53.2) | 55 MB (was 86) | 19.9 MB |
+| Diamond Heights | every pixel equal | not taken | 51 MB (was 90) | 23.4 MB |
+| Megaworld Park | every pixel equal | 30.0 MB | 79 MB (was 145) | 64.5 MB |
+
+What is left of the 18.8 MB (Forest Frontiers, 64-bit): the S6 import object 4.6 MB (freed after a load in
+the game), the cache 4.2, the image list 2.3 and the store's table 1.0 and the object tables 1.4 (all three
+per sprite), the map 1.6, the object index 1.3, the rest about 2.4. Megaworld has 190,000 sprites, and the
+three per-sprite tables take 13 MB there (60 bytes a sprite on the PC, about 52 on the badge): that park needs
+smaller tables or does not fit.
+
+## Budget for the badge (inferred from the numbers above)
+
+About 25 MB of PSRAM beside the frame buffers; an app may be 3.2 MB in flash.
+
+| Part | Forest Frontiers | Note |
+|---|---|---|
+| Engine code and constants | 6.0 MB in PSRAM | 5.6 MB measured plus libraries; as one plugin loaded from the card, the tanmatsu-scummvm way. Flash holds only ESP-IDF and the loader. |
+| `.bss` | 7.0 MB | 4.4 MB if an entity slot can be 256 bytes |
+| Heap in play without cache | about 7.5 MB | 9.9 MB on the PC |
+| Sprite cache | 2 MB | |
+| **In play** | **about 22.5 MB** | |
+| While a park loads | plus 4.6 MB (S6 image), no cache yet | needs the chunk reader to decode in place and the cache made late: about 25 to 26 MB |
+
+So it fits in play and is at the limit while a park loads. Levers, none measured on the badge: 256-byte
+entity slots (2.6 MB), part of the engine in flash (up to 2.5 MB; needs a split link), a smaller cache.
+
+## The data that one scenario needs (ran: `strace` of a load and one drawn view)
+
+Forest Frontiers opens 604 files, 37.1 MB: `g1.dat` 17.0 MB, 260 `.pob` objects 16.6 MB, the scenario 0.5 MB,
+OpenRCT2's `g2.dat` 1.6 MB, 339 JSON objects 0.7 MB, two language files 0.2 MB, three index files 0.5 MB.
+All of Classic's `Assets` is 357 MB.
+
+## Not verified
+
+Everything on the badge: the plugin link of a C++ engine with exceptions, the real free PSRAM, the speed of
+code that runs from PSRAM, the speed of small reads from the card in the middle of a draw, the write speed of
+the 20 MB pack at each load. On the PC: a park after hours of play, the windows, sound, saving.

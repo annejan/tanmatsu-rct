@@ -1,0 +1,60 @@
+diff --git a/src/openrct2/drawing/Drawing.Sprite.cpp b/src/openrct2/drawing/Drawing.Sprite.cpp
+index a9286f3d9..efece949d 100644
+--- a/src/openrct2/drawing/Drawing.Sprite.cpp
++++ b/src/openrct2/drawing/Drawing.Sprite.cpp
+@@ -654,7 +654,38 @@ const rct_g1_element* gfx_get_g1_element(ImageId imageId)
+     return gfx_get_g1_element(imageId.GetIndex());
+ }
+ 
++static const rct_g1_element* gfx_get_g1_element_impl(int32_t image_id);
++// SCOUT: log which sprites a drawn view asks for, and their pixel bytes (RCT_SPRLOG=<file>)
++#include <cstdlib>
++#include <vector>
++int gScoutInRender = 0;
++static std::vector<uint32_t> _scoutSeen;
++static void scout_dump()
++{
++    FILE* f = fopen(getenv("RCT_SPRLOG"), "w");
++    for (size_t i = 0; i < _scoutSeen.size(); i++)
++        if (_scoutSeen[i])
++            fprintf(f, "%zu %u\n", i, _scoutSeen[i] - 1);
++    fclose(f);
++}
+ const rct_g1_element* gfx_get_g1_element(int32_t image_id)
++{
++    static int on = -1;
++    if (on < 0)
++    {
++        on = getenv("RCT_SPRLOG") != nullptr;
++        if (on)
++        {
++            _scoutSeen.resize(0x80000);
++            atexit(scout_dump);
++        }
++    }
++    auto g1 = gfx_get_g1_element_impl(image_id);
++    if (on && gScoutInRender && image_id >= 0 && image_id < 0x80000 && _scoutSeen[image_id] == 0)
++        _scoutSeen[image_id] = 1 + (g1 != nullptr && g1->offset != nullptr ? static_cast<uint32_t>(g1_calculate_data_size(g1)) : 0);
++    return g1;
++}
++static const rct_g1_element* gfx_get_g1_element_impl(int32_t image_id)
+ {
+     openrct2_assert(!gOpenRCT2NoGraphics, "gfx_get_g1_element called on headless instance");
+ 
+diff --git a/src/openrct2/interface/Viewport.cpp b/src/openrct2/interface/Viewport.cpp
+index d1df3bfdb..a0d05eb0d 100644
+--- a/src/openrct2/interface/Viewport.cpp
++++ b/src/openrct2/interface/Viewport.cpp
+@@ -792,10 +792,12 @@ void viewport_update_smart_vehicle_follow(rct_window* window)
+  *  edi: dpi
+  *  ebp: bottom
+  */
++extern int gScoutInRender;
+ void viewport_render(
+     rct_drawpixelinfo* dpi, const rct_viewport* viewport, const ScreenRect& screenRect,
+     std::vector<RecordedPaintSession>* sessions)
+ {
++    gScoutInRender = 1;
+     auto [topLeft, bottomRight] = screenRect;
+ 
+     if (bottomRight.x <= viewport->pos.x)
