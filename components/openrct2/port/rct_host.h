@@ -54,8 +54,12 @@ void rct_host_present(const uint8_t* bits, int pitch);
 // (data 1 with mask 1 is black, data 0 with mask 1 white). NULL hides it.
 void rct_host_cursor_shape(const uint8_t* data, const uint8_t* mask, int hot_x, int hot_y);
 void rct_host_cursor_at(int x, int y);
+// Debug builds: a line of the test script for the engine ("save <name>",
+// "load <file>"; port/app/rct_script.c). False: there is none.
+bool rct_host_command(char* line, size_t size);
 // Counts for the heartbeat line.
-void rct_host_frame_stats(unsigned tick_us, unsigned draw_us);
+// For one picture: the game updates before it, their time, the drawing time.
+void rct_host_frame_stats(unsigned updates, unsigned update_us, unsigned draw_us);
 
 // The engine's entry (port/plugin/rct_entry.cpp), named in the plugin's head.
 int rct_engine_main(void);

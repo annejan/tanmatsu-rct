@@ -25,6 +25,8 @@ struct SDL_Cursor
     bool shape;
 };
 
+extern "C" void rct_engine_commands(void); // rct_engine.cpp
+
 namespace
 {
     constexpr int screenWidth = 800, screenHeight = 480;
@@ -410,6 +412,7 @@ namespace
 
     void pump()
     {
+        rct_engine_commands();
         rct_input_t in;
         for (int n = 0; n < 256 && rct_host_input(&in); n++)
         {
@@ -599,6 +602,12 @@ void SDL_DisableScreenSaver(void)
 }
 
 // ---- Events ----
+
+// The test script's "engine point": the pointer to a place, as a motion of the mouse.
+extern "C" void rct_sdl_point(int x, int y)
+{
+    movePointer(x - mouseX, y - mouseY, static_cast<uint32_t>(rct_host_time_us() / 1000));
+}
 
 int SDL_PollEvent(SDL_Event* event)
 {

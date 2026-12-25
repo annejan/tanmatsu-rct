@@ -4,12 +4,15 @@
 // What the files of port/app share.
 #pragma once
 
+#include "rct_host.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 void rct_input_start(void);
 void rct_input_stop(void);
+// An event from the test script (rct_script.c), as one of the keyboard or the mouse.
+void rct_input_inject(const rct_input_t* item);
 
 // Back to the launcher on a task of its own (the power button's second press).
 void rct_leave_now(void);
@@ -31,6 +34,8 @@ void rct_video_take_stats(rct_video_stats_t* out);
 void rct_video_stop(void);
 // Writes the picture on the panel, at half size, as a PPM file.
 bool rct_video_save(const char* path);
+// True from the game's first picture on.
+bool rct_video_running(void);
 
 // Debug builds (rct_autotest.c). A key or a mouse button: a person plays,
 // no time limit.

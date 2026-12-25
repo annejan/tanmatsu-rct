@@ -41,7 +41,7 @@ static const char TAG[] = "rct";
 
 static TaskHandle_t game_task;
 static rct_fatal_fn show_fatal;
-static uint32_t     frame_tick_us, frame_draw_us, frame_count;
+static uint32_t     frame_tick_us, frame_draw_us, frame_count, frame_updates;
 
 // ---- What the engine asks of the app (rct_host.h) ----
 
@@ -75,7 +75,8 @@ void* rct_host_alloc(size_t bytes) {
     return heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 
-void rct_host_frame_stats(unsigned tick_us, unsigned draw_us) {
+void rct_host_frame_stats(unsigned updates, unsigned tick_us, unsigned draw_us) {
+    frame_updates += updates;
     frame_tick_us += tick_us;
     frame_draw_us += draw_us;
     frame_count++;
@@ -164,12 +165,13 @@ static void heartbeat_task(void* arg) {
         rct_video_stats_t v;
         rct_video_take_stats(&v);
         const uint32_t n     = frame_count ? frame_count : 1;
-        const uint32_t ticks = frame_tick_us, draws = frame_draw_us;
-        frame_tick_us = frame_draw_us = frame_count = 0;
+        const uint32_t ticks = frame_tick_us, draws = frame_draw_us, updates = frame_updates;
+        frame_tick_us = frame_draw_us = frame_count = frame_updates = 0;
         ESP_LOGI(TAG,
-                 "alive: %.1f pictures/s; ms a picture: engine update %.1f, engine draw %.1f, to the panel's colours %.1f, "
-                 "wait for the panel %.1f; longest gap %u ms",
-                 (double)(v.pictures / seconds), (double)(ticks / 1e3f / n), (double)(draws / 1e3f / n),
+                 "alive: %.1f pictures/s, %.1f game updates/s (40 is full speed); ms: one update %.1f, engine draw %.1f a "
+                 "picture, to the panel's colours %.1f, wait for the panel %.1f; longest gap %u ms",
+                 (double)(v.pictures / seconds), (double)(updates / seconds),
+                 (double)(ticks / 1e3f / (updates ? updates : 1)), (double)(draws / 1e3f / n),
                  (double)(v.pictures ? v.convert_us / 1e3f / v.pictures : 0.0f),
                  (double)(v.pictures ? v.wait_us / 1e3f / v.pictures : 0.0f), (unsigned)(v.between_us / 1000));
         ESP_LOGI(TAG, "alive: internal %u free (lowest %u), PSRAM %u free (block %u, lowest %u); game stack left %u",

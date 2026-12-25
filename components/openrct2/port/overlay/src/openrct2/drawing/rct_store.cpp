@@ -18,6 +18,9 @@ extern "C" void rct_host_log(const char* line);
 #include <cstring>
 #include <deque>
 #include <mutex>
+#include <string>
+#include <unistd.h>
+#include <unordered_map>
 #include "Drawing.h"
 #include <vector>
 
@@ -34,13 +37,17 @@ namespace
     constexpr uint32_t kBig = 0xFFFFFFFEu;
     constexpr uint8_t kPack = 0;
     constexpr size_t kWriteBuffer = 64 * 1024;
+    constexpr uint32_t kRefsMax = 15;
+    constexpr uint32_t kNoPixels = 0xFFFFFFFFu; // in a list record: a sprite without pixels
+    constexpr uint32_t kListVersion = 1;
+    constexpr size_t kListImage = 24; // bytes of one sprite in a list record
 
     struct Entry
     {
         uint32_t fileOffset; // in the file (pack: from its start)
         uint32_t length : 24;
-        uint32_t file : 7; // kPack, or 1 + index in _files
-        uint32_t used : 1;
+        uint32_t file : 4; // kPack, or 1 + index in _files
+        uint32_t used : 4; // how many hold the handle; 0: free; kRefsMax: for ever
         uint32_t cachePos; // in the ring, kNotCached, or kBig (then bigData)
     };
     struct InRing
@@ -54,7 +61,24 @@ namespace
         uint8_t* data;
     };
 
-    std::recursive_mutex _lock;
+#ifdef RCT_TANMATSU
+    // On the badge the engine is one task (no drawing threads, objects are
+    // loaded in a plain loop), and a lock around every sprite was 12 % of
+    // the time of a picture there.
+    struct NoLock
+    {
+        void lock()
+        {
+        }
+        void unlock()
+        {
+        }
+    };
+    using StoreLock = NoLock;
+#else
+    using StoreLock = std::recursive_mutex;
+#endif
+    StoreLock _lock;
     bool _ready;
     std::vector<Entry> _entries;
     std::vector<uint32_t> _free;
@@ -71,6 +95,22 @@ namespace
     std::deque<InRing> _inRing;
     std::vector<Big> _bigs;
 
+    // The list file: which sprites of which object file are in the pack
+    // already, and small notes (a ride's measured vehicle sizes). Records
+    // are only ever added. In RAM: where each record's sprites start.
+    struct Listed
+    {
+        uint32_t at; // of the sprite records in the list file
+        uint32_t count;
+    };
+    FILE* _list;
+    char _listPath[256 + 8];
+    uint32_t _listSize;
+    std::unordered_map<std::string, Listed> _listed;
+    std::unordered_map<std::string, std::string> _notes;
+    std::vector<uint8_t> _listPending; // records not in the file yet
+    std::vector<std::pair<std::string, Listed>> _listedPending;
+
     rct_g1_element _resolved[64];
     uint32_t _resolvedNext;
     rct_store_stats _stats;
@@ -83,6 +123,94 @@ namespace
 #endif
         fprintf(stderr, "rct_store: %s\n", what);
         abort();
+    }
+
+    uint32_t Get32(const uint8_t* p)
+    {
+        return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<uint32_t>(p[3]) << 24);
+    }
+    void Put32(std::vector<uint8_t>& v, uint32_t x)
+    {
+        for (int i = 0; i < 4; i++)
+            v.push_back(static_cast<uint8_t>(x >> (8 * i)));
+    }
+
+    // The pack and its list of an earlier run. A record is: type ('O' the
+    // sprites of an object file, 'N' a note), key length, key, then for 'O'
+    // the sprite count, the pack's size after them, and 24 bytes a sprite;
+    // for 'N' a length and the bytes. False: start both files again.
+    bool OpenKept()
+    {
+        if (getenv("RCT_STORE_FRESH") != nullptr)
+            return false;
+        FILE* list = fopen(_listPath, "rb+");
+        if (list == nullptr)
+            return false;
+        FILE* pack = fopen(_packPath, "rb+");
+        long packFile = 0;
+        if (pack != nullptr && fseek(pack, 0, SEEK_END) == 0)
+            packFile = ftell(pack);
+        std::vector<uint8_t> all;
+        uint8_t block[4096];
+        size_t n;
+        while ((n = fread(block, 1, sizeof(block), list)) > 0)
+            all.insert(all.end(), block, block + n);
+        bool ok = pack != nullptr && all.size() >= 8 && memcmp(all.data(), "RCTL", 4) == 0 && all[4] == kListVersion
+            && all[5] == sizeof(void*);
+        size_t pos = 8;
+        uint32_t packEnd = 0;
+        size_t good = pos;
+        while (ok && pos + 2 <= all.size())
+        {
+            // A record that is cut off, or that names more pack than there is,
+            // ends the list: what is before it stays.
+            const uint8_t type = all[pos];
+            const size_t keyLength = all[pos + 1];
+            if (pos + 2 + keyLength + 4 > all.size())
+                break;
+            std::string key(reinterpret_cast<const char*>(&all[pos + 2]), keyLength);
+            pos += 2 + keyLength;
+            if (type == 'O')
+            {
+                if (pos + 8 > all.size())
+                    break;
+                const uint32_t count = Get32(&all[pos]);
+                const uint32_t end = Get32(&all[pos + 4]);
+                pos += 8;
+                if (count > 0x00100000u || pos + static_cast<size_t>(count) * kListImage > all.size()
+                    || end > static_cast<uint32_t>(packFile) || end < packEnd)
+                    break;
+                _listed[key] = { static_cast<uint32_t>(pos), count };
+                packEnd = end;
+                pos += static_cast<size_t>(count) * kListImage;
+            }
+            else if (type == 'N')
+            {
+                const uint32_t length = Get32(&all[pos]);
+                pos += 4;
+                if (length > 4096 || pos + length > all.size())
+                    break;
+                _notes[key].assign(reinterpret_cast<const char*>(&all[pos]), length);
+                pos += length;
+            }
+            else
+            {
+                break;
+            }
+            good = pos;
+        }
+        if (!ok)
+        {
+            fclose(list);
+            if (pack != nullptr)
+                fclose(pack);
+            return false;
+        }
+        _list = list;
+        _listSize = static_cast<uint32_t>(good);
+        _pack = pack;
+        _packSize = packEnd;
+        return true;
     }
 
     void Ready()
@@ -101,10 +229,27 @@ namespace
         }
         if (_ringSize < 2 * RCT_STORE_SAFE_BYTES)
             _ringSize = 2 * RCT_STORE_SAFE_BYTES;
-        _pack = fopen(_packPath, "wb+");
-        if (_pack == nullptr)
-            Fail("cannot make the pack file");
+        snprintf(_listPath, sizeof(_listPath), "%s.idx", _packPath);
+        if (!OpenKept())
+        {
+            // No list, or a list that does not fit the pack: both start again.
+            _listed.clear();
+            _notes.clear();
+            _pack = fopen(_packPath, "wb+");
+            if (_pack == nullptr)
+                Fail("cannot make the pack file");
+            _list = fopen(_listPath, "wb+");
+            if (_list == nullptr)
+                Fail("cannot make the list of the pack file");
+            uint8_t header[8] = { 'R', 'C', 'T', 'L', static_cast<uint8_t>(kListVersion), sizeof(void*), 0, 0 };
+            if (fwrite(header, 1, sizeof(header), _list) != sizeof(header))
+                Fail("cannot write the list of the pack file");
+            _listSize = sizeof(header);
+            _packSize = 0;
+        }
         setvbuf(_pack, nullptr, _IONBF, 0);
+        _stats.packBytes = _packSize;
+        _stats.packKept = _packSize;
         _writeBuffer.reserve(kWriteBuffer);
         _entries.reserve(40000);
         _stats.cacheBytes = _ringSize;
@@ -275,7 +420,7 @@ namespace
 
 void rct_store_init(const char* packPath, size_t cacheBytes)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<StoreLock> guard(_lock);
     if (packPath != nullptr)
         snprintf(_packPath, sizeof(_packPath), "%s", packPath);
     if (cacheBytes != 0)
@@ -285,14 +430,14 @@ void rct_store_init(const char* packPath, size_t cacheBytes)
 
 void rct_store_adopt_file(const char* path, uint64_t dataStart, uint32_t dataSize, rct_g1_element* elements, uint32_t count)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<StoreLock> guard(_lock);
     Ready();
     FILE* f = fopen(path, "rb");
     if (f == nullptr)
         Fail("cannot open a sprite file again");
     setvbuf(f, nullptr, _IONBF, 0);
     _files.push_back(f);
-    if (_files.size() > 100)
+    if (_files.size() > 14)
         Fail("too many sprite files");
     const uint8_t file = static_cast<uint8_t>(_files.size());
 
@@ -327,16 +472,10 @@ void rct_store_adopt_file(const char* path, uint64_t dataStart, uint32_t dataSiz
 
 uint8_t* rct_store_put(const uint8_t* data, size_t length)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<StoreLock> guard(_lock);
     Ready();
     if (length >= (1u << 24))
         Fail("a sprite of 16 MB or more");
-    if (_packHandles == 0)
-    {
-        // Nothing points into the pack: start it again.
-        _writeBuffer.clear();
-        _packSize = 0;
-    }
     const uint32_t index = NewEntry();
     Entry& e = _entries[index];
     e.file = kPack;
@@ -376,11 +515,18 @@ void rct_store_release(uint8_t* offset)
         delete[] offset;
         return;
     }
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<StoreLock> guard(_lock);
     const uint32_t index = ToIndex(offset);
     if (index >= _entries.size() || !_entries[index].used)
         Fail("a handle released twice");
     Entry& e = _entries[index];
+    if (e.used == kRefsMax)
+        return;
+    if (e.used > 1)
+    {
+        e.used--;
+        return;
+    }
     if (e.cachePos == kBig)
     {
         for (size_t i = 0; i < _bigs.size(); i++)
@@ -406,7 +552,7 @@ const uint8_t* rct_store_pixels(const uint8_t* offset)
 {
     if (!rct_store_is_handle(offset))
         return offset;
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<StoreLock> guard(_lock);
     const uint32_t index = ToIndex(offset);
     if (index >= _entries.size() || !_entries[index].used)
     {
@@ -420,16 +566,186 @@ const rct_g1_element* rct_store_resolve(const rct_g1_element* element)
 {
     if (element == nullptr || !rct_store_is_handle(element->offset))
         return element;
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<StoreLock> guard(_lock);
     rct_g1_element& out = _resolved[_resolvedNext++ % std::size(_resolved)];
     out = *element;
     out.offset = const_cast<uint8_t*>(rct_store_pixels(element->offset));
     return &out;
 }
 
+uint8_t* rct_store_retain(uint8_t* offset)
+{
+    if (!rct_store_is_handle(offset))
+        Fail("a real pointer cannot be held twice");
+    std::lock_guard<StoreLock> guard(_lock);
+    const uint32_t index = ToIndex(offset);
+    if (index >= _entries.size() || !_entries[index].used)
+        Fail("a sprite handle that is not in use");
+    if (_entries[index].used < kRefsMax)
+        _entries[index].used++;
+    return offset;
+}
+
+uint32_t rct_store_length(const uint8_t* offset)
+{
+    std::lock_guard<StoreLock> guard(_lock);
+    const uint32_t index = ToIndex(offset);
+    if (index >= _entries.size() || !_entries[index].used)
+        Fail("a sprite handle that is not in use");
+    return _entries[index].length;
+}
+
+bool rct_store_list_find(const char* key, std::vector<rct_g1_element>& images)
+{
+    std::lock_guard<StoreLock> guard(_lock);
+    Ready();
+    auto it = _listed.find(key);
+    if (it == _listed.end())
+        return false;
+    const Listed listed = it->second;
+    std::vector<uint8_t> raw(static_cast<size_t>(listed.count) * kListImage);
+    if (!raw.empty()
+        && (fseek(_list, static_cast<long>(listed.at), SEEK_SET) != 0 || fread(raw.data(), 1, raw.size(), _list) != raw.size()))
+        Fail("cannot read the list of the pack file");
+    images.clear();
+    images.resize(listed.count);
+    for (uint32_t i = 0; i < listed.count; i++)
+    {
+        const uint8_t* r = &raw[static_cast<size_t>(i) * kListImage];
+        rct_g1_element& g1 = images[i];
+        g1.width = static_cast<int16_t>(r[0] | (r[1] << 8));
+        g1.height = static_cast<int16_t>(r[2] | (r[3] << 8));
+        g1.x_offset = static_cast<int16_t>(r[4] | (r[5] << 8));
+        g1.y_offset = static_cast<int16_t>(r[6] | (r[7] << 8));
+        g1.flags = static_cast<uint16_t>(r[8] | (r[9] << 8));
+        g1.zoomed_offset = static_cast<int32_t>(Get32(r + 12));
+        const uint32_t at = Get32(r + 16);
+        const uint32_t length = Get32(r + 20);
+        g1.offset = nullptr;
+        if (at != kNoPixels)
+        {
+            const uint32_t index = NewEntry();
+            Entry& e = _entries[index];
+            e.file = kPack;
+            e.fileOffset = at;
+            e.length = length;
+            _packHandles++;
+            g1.offset = ToHandle(index);
+        }
+    }
+    _stats.listHits++;
+    _stats.tableBytes = static_cast<uint32_t>(_entries.capacity() * sizeof(Entry));
+    return true;
+}
+
+void rct_store_list_add(const char* key, const rct_g1_element* images, uint32_t count)
+{
+    std::lock_guard<StoreLock> guard(_lock);
+    Ready();
+    const size_t keyLength = strlen(key);
+    if (keyLength == 0 || keyLength > 255 || _listed.count(key) != 0)
+        return;
+    for (auto& p : _listedPending)
+        if (p.first == key)
+            return;
+    // Only when every sprite is in the pack file.
+    for (uint32_t i = 0; i < count; i++)
+    {
+        if (images[i].offset == nullptr)
+            continue;
+        if (!rct_store_is_handle(images[i].offset))
+            return;
+        const uint32_t index = ToIndex(images[i].offset);
+        if (index >= _entries.size() || !_entries[index].used || _entries[index].file != kPack)
+            return;
+    }
+    std::vector<uint8_t>& v = _listPending;
+    v.push_back('O');
+    v.push_back(static_cast<uint8_t>(keyLength));
+    v.insert(v.end(), key, key + keyLength);
+    Put32(v, count);
+    Put32(v, static_cast<uint32_t>(_packSize));
+    const uint32_t at = _listSize + static_cast<uint32_t>(v.size());
+    for (uint32_t i = 0; i < count; i++)
+    {
+        const rct_g1_element& g1 = images[i];
+        const uint16_t meta[6] = { static_cast<uint16_t>(g1.width),    static_cast<uint16_t>(g1.height),
+                                   static_cast<uint16_t>(g1.x_offset), static_cast<uint16_t>(g1.y_offset),
+                                   g1.flags,                           0 };
+        for (uint16_t m : meta)
+        {
+            v.push_back(static_cast<uint8_t>(m));
+            v.push_back(static_cast<uint8_t>(m >> 8));
+        }
+        Put32(v, static_cast<uint32_t>(g1.zoomed_offset));
+        if (g1.offset == nullptr)
+        {
+            Put32(v, kNoPixels);
+            Put32(v, 0);
+        }
+        else
+        {
+            const Entry& e = _entries[ToIndex(g1.offset)];
+            Put32(v, e.fileOffset);
+            Put32(v, e.length);
+        }
+    }
+    _listedPending.push_back({ key, { at, count } });
+    _stats.listAdds++;
+}
+
+bool rct_store_note_get(const char* key, void* data, size_t length)
+{
+    std::lock_guard<StoreLock> guard(_lock);
+    Ready();
+    auto it = _notes.find(key);
+    if (it == _notes.end() || it->second.size() != length)
+        return false;
+    memcpy(data, it->second.data(), length);
+    return true;
+}
+
+void rct_store_note_put(const char* key, const void* data, size_t length)
+{
+    std::lock_guard<StoreLock> guard(_lock);
+    Ready();
+    const size_t keyLength = strlen(key);
+    if (keyLength == 0 || keyLength > 255 || length > 4096)
+        return;
+    _notes[key].assign(static_cast<const char*>(data), length);
+    std::vector<uint8_t>& v = _listPending;
+    v.push_back('N');
+    v.push_back(static_cast<uint8_t>(keyLength));
+    v.insert(v.end(), key, key + keyLength);
+    Put32(v, static_cast<uint32_t>(length));
+    v.insert(v.end(), static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + length);
+}
+
+void rct_store_sync()
+{
+    std::lock_guard<StoreLock> guard(_lock);
+    if (!_ready || _listPending.empty())
+        return;
+    // The pack first: a list record may never name sprites that are not on the card.
+    FlushPack();
+    if (fflush(_pack) != 0 || fsync(fileno(_pack)) != 0)
+        Fail("cannot write the pack file (card full?)");
+    if (fseek(_list, static_cast<long>(_listSize), SEEK_SET) != 0
+        || fwrite(_listPending.data(), 1, _listPending.size(), _list) != _listPending.size() || fflush(_list) != 0
+        || fsync(fileno(_list)) != 0)
+        Fail("cannot write the list of the pack file (card full?)");
+    _listSize += static_cast<uint32_t>(_listPending.size());
+    _listPending.clear();
+    _listPending.shrink_to_fit();
+    for (auto& p : _listedPending)
+        _listed[p.first] = p.second;
+    _listedPending.clear();
+    _stats.packKept = _packSize;
+}
+
 void rct_store_rest()
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<StoreLock> guard(_lock);
     for (auto& r : _inRing)
         Evict(r);
     _inRing.clear();
@@ -449,6 +765,6 @@ void rct_store_rest()
 
 void rct_store_get_stats(rct_store_stats* stats)
 {
-    std::lock_guard<std::recursive_mutex> guard(_lock);
+    std::lock_guard<StoreLock> guard(_lock);
     *stats = _stats;
 }

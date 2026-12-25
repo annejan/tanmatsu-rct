@@ -104,6 +104,27 @@ static void draw_cursor(uint16_t* picture) {
     }
 }
 
+// The largest cost of a picture (14 ms of 32 at the first measurement, as a
+// plain loop at -Os): four pixels a step, and optimised for speed.
+__attribute__((optimize("O3"))) static void convert(uint16_t* picture, const uint8_t* bits, int pitch) {
+    const uint16_t* const pal = palette;
+    for (int y = 0; y < height; y++) {
+        const uint8_t* src = bits + (size_t)y * (size_t)pitch;
+        uint16_t*      dst = picture + (size_t)y * (size_t)width;
+        int            x   = 0;
+        for (; x + 4 <= width; x += 4) {
+            const uint16_t a = pal[src[x]], b = pal[src[x + 1]], c = pal[src[x + 2]], d = pal[src[x + 3]];
+            dst[x]           = a;
+            dst[x + 1]       = b;
+            dst[x + 2]       = c;
+            dst[x + 3]       = d;
+        }
+        for (; x < width; x++) {
+            dst[x] = pal[src[x]];
+        }
+    }
+}
+
 void rct_host_present(const uint8_t* bits, int pitch) {
     tpk_crashlog_progress();
     if (!ready) {
@@ -117,13 +138,7 @@ void rct_host_present(const uint8_t* bits, int pitch) {
     }
     int64_t t1     = esp_timer_get_time();
     stats.wait_us += (uint32_t)(t1 - t0);
-    for (int y = 0; y < height; y++) {
-        const uint8_t* src = bits + (size_t)y * (size_t)pitch;
-        uint16_t*      dst = picture + (size_t)y * (size_t)width;
-        for (int x = 0; x < width; x++) {
-            dst[x] = palette[src[x]];
-        }
-    }
+    convert(picture, bits, pitch);
     if (cursor_on) {
         draw_cursor(picture);
     }
@@ -136,6 +151,10 @@ void rct_host_present(const uint8_t* bits, int pitch) {
         stats.between_us = (uint32_t)(t2 - last_present);
     }
     last_present = t2;
+}
+
+bool rct_video_running(void) {
+    return ready && last_present != 0;
 }
 
 void rct_video_take_stats(rct_video_stats_t* out) {

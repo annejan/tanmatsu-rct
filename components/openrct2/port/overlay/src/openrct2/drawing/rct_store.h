@@ -18,6 +18,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 struct rct_g1_element;
 
@@ -36,6 +37,9 @@ struct rct_store_stats
     uint64_t readBytes;    // bytes read from the card into the cache
     uint32_t bigBytes;     // bytes of large sprites on the heap now
     uint32_t tableBytes;   // RAM of the handle table
+    uint64_t packKept;     // bytes of the pack that the list file names
+    uint32_t listHits;     // object files whose sprites were in the pack already
+    uint32_t listAdds;     // object files whose sprites were added to the list
 };
 
 // Optional: the pack file and the cache size. Without it the first use takes
@@ -57,6 +61,29 @@ void rct_store_adopt_file(const char* path, uint64_t dataStart, uint32_t dataSiz
 uint8_t* rct_store_put(const uint8_t* data, size_t length);
 // Give a handle of rct_store_put() back. A real pointer is deleted with delete[].
 void rct_store_release(uint8_t* offset);
+
+// One more holder of a handle: rct_store_release() once more. Returns the handle.
+uint8_t* rct_store_retain(uint8_t* offset);
+// The bytes of a handle's pixels.
+uint32_t rct_store_length(const uint8_t* offset);
+
+// The pack file stays on the card, with a list file beside it (<pack>.idx):
+// the sprites of an object file are decoded and written once.
+// rct_store_list_add() notes that the `count` sprites of the object file
+// `key` are in the pack; rct_store_list_find() in a later run gives them back
+// as handles, each to be released. Notes are a few bytes under a key (the
+// measured sizes of a ride's vehicles). Nothing of this is on the card before
+// rct_store_sync(). Delete both files when the game's files change.
+bool rct_store_list_find(const char* key, std::vector<rct_g1_element>& images);
+void rct_store_list_add(const char* key, const rct_g1_element* images, uint32_t count);
+bool rct_store_note_get(const char* key, void* data, size_t length);
+void rct_store_note_put(const char* key, const void* data, size_t length);
+void rct_store_sync();
+
+// A sprite's element as the engine's tables hold it: its offset may be a
+// handle. For code that reads sizes only, or that passes the sprite on.
+// (In drawing/Drawing.Sprite.cpp; gfx_get_g1_element() is this, resolved.)
+const rct_g1_element* gfx_get_g1_element_stored(int32_t image_id);
 
 // The element with its pixels in RAM. Returns `element` itself when its offset
 // is a real pointer (or null).

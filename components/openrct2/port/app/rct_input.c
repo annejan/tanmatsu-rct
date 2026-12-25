@@ -119,6 +119,13 @@ void rct_input_stop(void) {
     }
 }
 
+// From the test script (rct_script.c): as an event of the keyboard or the mouse.
+void rct_input_inject(const rct_input_t* item) {
+    if (items != NULL) {
+        put(item);
+    }
+}
+
 bool rct_host_input(rct_input_t* out) {
     if (lost) {
         lost = false;

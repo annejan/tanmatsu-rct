@@ -11,14 +11,24 @@
 #include <openrct2-ui/UiContext.h>
 #include <openrct2-ui/drawing/engines/DrawingEngineFactory.hpp>
 #include <openrct2/Context.h>
+#include <openrct2/Game.h>
 #include <openrct2/OpenRCT2.h>
 #include <openrct2/PlatformEnvironment.h>
 #include <openrct2/audio/AudioContext.h>
 #include <openrct2/cmdline/CommandLine.hpp>
+#include <openrct2/core/rct_port.h>
 #include <openrct2/drawing/X8DrawingEngine.h>
 #include <openrct2/drawing/rct_store.h>
+#include <openrct2/localisation/Date.h>
+#include <openrct2/management/Finance.h>
+#include <openrct2/peep/Guest.h>
 #include <openrct2/platform/platform.h>
+#include <openrct2/scenario/Scenario.h>
+#include <openrct2/interface/Widget.h>
+#include <openrct2/interface/Window.h>
+#include <openrct2/interface/Window_internal.h>
 #include <openrct2/ui/UiContext.h>
+#include <openrct2/world/Map.h>
 #include <strings.h>
 
 using namespace OpenRCT2;
@@ -76,6 +86,12 @@ namespace
                 _started = true;
             }
             rct_host_present(_bits, static_cast<int>(_pitch));
+            static RctPortCounts last;
+            const RctPortCounts now = gRctPortCounts;
+            rct_host_frame_stats(
+                now.updates - last.updates, static_cast<unsigned>(now.updateUs - last.updateUs),
+                static_cast<unsigned>(now.drawUs - last.drawUs));
+            last = now;
         }
     };
 
@@ -114,6 +130,102 @@ namespace
         return found;
     }
 } // namespace
+
+// Debug builds: a line of the test script (port/app/rct_script.c), taken
+// between two frames (rct_sdl.cpp asks before it reads the input).
+//   status           the game's state in one line of the log
+//   save <name>      the park to user/save/<name>.sv6
+//   load <path>      a park or a saved game
+//   windows          the open windows (class, place, size)
+//   point <class> <widget>   the pointer to the middle of a window's widget
+extern "C" void rct_sdl_point(int x, int y); // rct_sdl.cpp
+
+extern "C" void rct_engine_commands(void)
+{
+    char line[200];
+    if (!rct_host_command(line, sizeof(line)))
+        return;
+    char text[400];
+    int cls = 0, widx = 0;
+    if (strcmp(line, "windows") == 0)
+    {
+        std::string all = "script: windows (class@x,y+w,h):";
+        for (const auto& w : g_window_list)
+        {
+            snprintf(
+                text, sizeof(text), " %d@%d,%d+%d,%d", static_cast<int>(w->classification), static_cast<int>(w->windowPos.x),
+                static_cast<int>(w->windowPos.y), static_cast<int>(w->width), static_cast<int>(w->height));
+            all += text;
+        }
+        rct_host_log(all.c_str());
+    }
+    else if (sscanf(line, "point %d %d", &cls, &widx) == 2)
+    {
+        rct_window* w = window_find_by_class(static_cast<rct_windowclass>(cls));
+        int count = 0;
+        if (w != nullptr && w->widgets != nullptr)
+        {
+            while (w->widgets[count].type != WindowWidgetType::Last)
+                count++;
+        }
+        if (w == nullptr || widx < 0 || widx >= count)
+        {
+            snprintf(text, sizeof(text), "script: point %d %d: NO such window or widget (%d widgets)", cls, widx, count);
+        }
+        else
+        {
+            const rct_widget& wd = w->widgets[widx];
+            const int x = w->windowPos.x + (wd.left + wd.right) / 2, y = w->windowPos.y + (wd.top + wd.bottom) / 2;
+            rct_sdl_point(x, y);
+            snprintf(
+                text, sizeof(text), "script: point %d %d: at %d,%d (widget type %d, %d widgets)", cls, widx, x, y,
+                static_cast<int>(wd.type), count);
+        }
+        rct_host_log(text);
+    }
+    if (strncmp(line, "save ", 5) == 0)
+    {
+        const std::string path = std::string(RCT_DIR "/user/save/") + (line + 5) + ".sv6";
+        const int64_t t0 = rct_host_time_us();
+        const int ok = scenario_save(path.c_str(), 0x80000000);
+        snprintf(
+            text, sizeof(text), "script: save %s: %s in %d ms", path.c_str(), ok ? "done" : "FAILED",
+            static_cast<int>((rct_host_time_us() - t0) / 1000));
+        rct_host_log(text);
+    }
+    else if (strncmp(line, "load ", 5) == 0)
+    {
+        const int64_t t0 = rct_host_time_us();
+        const bool ok = context_load_park_from_file(line + 5);
+        snprintf(
+            text, sizeof(text), "script: load %s: %s in %d ms", line + 5, ok ? "done" : "FAILED",
+            static_cast<int>((rct_host_time_us() - t0) / 1000));
+        rct_host_log(text);
+    }
+    if (strcmp(line, "status") == 0 || strncmp(line, "save ", 5) == 0 || strncmp(line, "load ", 5) == 0)
+    {
+        unsigned paths = 0, elements = 0;
+        tile_element_iterator it;
+        tile_element_iterator_begin(&it);
+        while (tile_element_iterator_next(&it))
+        {
+            elements++;
+            if (it.element->GetType() == TILE_ELEMENT_TYPE_PATH)
+                paths++;
+        }
+        rct_store_stats s{};
+        rct_store_get_stats(&s);
+        snprintf(
+            text, sizeof(text),
+            "script: status: tick %u, month %d, guests %u, cash %lld, tile elements %u, path elements %u; store: pack %llu "
+            "bytes (%llu kept, %llu written this run), handles %u, cache hits %u misses %u, read %llu bytes",
+            static_cast<unsigned>(gCurrentTicks), static_cast<int>(gDateMonthsElapsed), static_cast<unsigned>(gNumGuestsInPark),
+            static_cast<long long>(gCash), elements, paths, static_cast<unsigned long long>(s.packBytes),
+            static_cast<unsigned long long>(s.packKept), static_cast<unsigned long long>(s.packWritten), s.handles, s.hits,
+            s.misses, static_cast<unsigned long long>(s.readBytes));
+        rct_host_log(text);
+    }
+}
 
 std::unique_ptr<IDrawingEngine> OpenRCT2::Ui::CreateSoftwareDrawingEngine(const std::shared_ptr<IUiContext>& uiContext)
 {

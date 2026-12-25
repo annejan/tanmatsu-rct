@@ -53,12 +53,11 @@ PATCHES = {
 """, """        rct_store_adopt_file(path, fs.GetPosition(), _g2.header.total_size, _g2.elements.data(), _g2.header.num_entries);
 """, 1),
         ("const rct_g1_element* gfx_get_g1_element(int32_t image_id)\n{",
-         """static const rct_g1_element* gfx_get_g1_element_stored(int32_t image_id);
-const rct_g1_element* gfx_get_g1_element(int32_t image_id)
+         """const rct_g1_element* gfx_get_g1_element(int32_t image_id)
 {
     return rct_store_resolve(gfx_get_g1_element_stored(image_id));
 }
-static const rct_g1_element* gfx_get_g1_element_stored(int32_t image_id)
+const rct_g1_element* gfx_get_g1_element_stored(int32_t image_id)
 {""", 1),
     ],
     # --- The engine's log lines go to the port (the card on the badge) ---
@@ -83,6 +82,86 @@ static const rct_g1_element* gfx_get_g1_element_stored(int32_t image_id)
     # --- The C library of the badge ---
     "src/openrct2/core/FileStream.cpp": [
         ("#if defined(__linux__) && !defined(__ANDROID__)", "#if defined(__linux__) && !defined(__ANDROID__) && !defined(RCT_TANMATSU)", 1),
+        # One look at the directory for a file that is opened, not three
+        # (stat, fopen, file_size): on the card each reads the directory from
+        # its start, 26 ms in a folder of 260 files.
+        ("""            struct stat fileStat;
+            // Only allow regular files to be opened as its possible to open directories.
+            if (stat(path, &fileStat) == 0 && S_ISREG(fileStat.st_mode))
+            {
+                _file = fopen(path, mode);
+            }
+""", """            // Only allow regular files to be opened as its possible to open directories.
+            _file = fopen(path, mode);
+            if (_file != nullptr && (fstat(fileno(_file), &openStat) != 0 || !S_ISREG(openStat.st_mode)))
+            {
+                fclose(_file);
+                _file = nullptr;
+            }
+""", 1),
+        ("""        // Make sure the directory exists before writing to a file inside it
+        if (_canWrite)
+""", """#ifndef _WIN32
+        struct stat openStat
+        {
+        };
+#endif
+        // Make sure the directory exists before writing to a file inside it
+        if (_canWrite)
+""", 1),
+        ("""        std::error_code ec;
+        _fileSize = fs::file_size(fs::u8path(path), ec);
+""", """        if (fileMode == FILE_MODE_OPEN)
+        {
+            _fileSize = static_cast<uint64_t>(openStat.st_size);
+        }
+        else
+        {
+            std::error_code ec;
+            _fileSize = fs::file_size(fs::u8path(path), ec);
+        }
+""", 1),
+    ],
+    # --- An index file is checked by the count and the names of the files ---
+    "src/openrct2/core/FileScanner.cpp": [
+        ('#include "FileScanner.h"\n', '#include "FileScanner.h"\n\n#include "rct_port.h"\n', 1),
+        ("""            result.Type = DIRECTORY_CHILD_TYPE::DC_FILE;
+
+            // Get the full path of the file
+""", """            result.Type = DIRECTORY_CHILD_TYPE::DC_FILE;
+            if (gRctLightScan && node->d_type == DT_REG)
+            {
+                return result;
+            }
+
+            // Get the full path of the file
+""", 1),
+    ],
+    "src/openrct2/core/FileIndex.hpp": [
+        ('#include "FileScanner.h"\n', '#include "FileScanner.h"\n#include "rct_port.h"\n', 1),
+        ("""        DirectoryStats stats{};
+        std::vector<std::string> files;
+        for (const auto& directory : SearchPaths)
+""", """        DirectoryStats stats{};
+        std::vector<std::string> files;
+        struct LightScan
+        {
+            bool before = gRctLightScan;
+            LightScan()
+            {
+#ifdef RCT_TANMATSU
+                gRctLightScan = true;
+#else
+                gRctLightScan = getenv("RCT_LIGHT_SCAN") != nullptr;
+#endif
+            }
+            ~LightScan()
+            {
+                gRctLightScan = before;
+            }
+        } lightScan;
+        for (const auto& directory : SearchPaths)
+""", 1),
     ],
     # std::random_device has no source on the badge and throws there.
     "src/openrct2/util/Util.cpp": [
@@ -344,30 +423,213 @@ static size_t RepeatSize(const uint8_t* src, size_t srcLength)
                 parkImporter->Import();
                 gScenarioSavePath = path;
 """, """                _objectManager->LoadObjects(result.RequiredObjects);
+                rct_store_sync();
                 rct_store_rest();
                 parkImporter->Import();
                 gScenarioSavePath = path;
 """, 1),
-        ('#include "Context.h"\n', '#include "Context.h"\n\n#include "drawing/rct_store.h"\n', 1),
+        ('#include "Context.h"\n', '#include "Context.h"\n\n#include "core/rct_port.h"\n#include "drawing/rct_store.h"\n', 1),
+        # The time of the updates and of the drawing, for the port's log.
+        ("""            while (_accumulator >= GAME_UPDATE_TIME_MS)
+            {
+                Update();
+
+                // Always run this at a fixed rate, Update can cause multiple ticks if the game is speed up.
+                window_update_all();
+
+                _accumulator -= GAME_UPDATE_TIME_MS;
+            }
+
+            if (!_isWindowMinimised && !gOpenRCT2Headless)
+            {
+                _drawingEngine->BeginDraw();
+                _painter->Paint(*_drawingEngine);
+                _drawingEngine->EndDraw();
+            }
+""", """            const int64_t updateStart = RctPortTimeUs();
+            while (_accumulator >= GAME_UPDATE_TIME_MS)
+            {
+                Update();
+
+                // Always run this at a fixed rate, Update can cause multiple ticks if the game is speed up.
+                window_update_all();
+
+                _accumulator -= GAME_UPDATE_TIME_MS;
+                gRctPortCounts.updates++;
+            }
+            const int64_t drawStart = RctPortTimeUs();
+            gRctPortCounts.updateUs += static_cast<uint64_t>(drawStart - updateStart);
+
+            if (!_isWindowMinimised && !gOpenRCT2Headless)
+            {
+                _drawingEngine->BeginDraw();
+                _painter->Paint(*_drawingEngine);
+                gRctPortCounts.drawUs += static_cast<uint64_t>(RctPortTimeUs() - drawStart);
+                gRctPortCounts.frames++;
+                _drawingEngine->EndDraw();
+            }
+""", 1),
     ],
     # --- Objects are loaded one after the other, not by a thread a core ---
     "src/openrct2/object/ObjectManager.cpp": [
         ('    template<typename T, typename TFunc> static void ParallelFor(const std::vector<T>& items, TFunc func)\n    {\n        auto partitions = std::thread::hardware_concurrency();\n        auto partitionSize = (items.size() + (partitions - 1)) / partitions;\n        std::vector<std::thread> threads;\n        for (size_t n = 0; n < partitions; n++)\n        {\n            auto begin = n * partitionSize;\n            auto end = std::min(items.size(), begin + partitionSize);\n            threads.emplace_back(\n                [func](size_t pbegin, size_t pend) {\n                    for (size_t i = pbegin; i < pend; i++)\n                    {\n                        func(i);\n                    }\n                },\n                begin, end);\n        }\n        for (auto& t : threads)\n        {\n            t.join();\n        }\n    }\n\n',
          '    template<typename T, typename TFunc> static void ParallelFor(const std::vector<T>& items, TFunc func)\n    {\n        // No threads. Upstream divides by std::thread::hardware_concurrency(),\n        // which may be 0: a RISC-V division by zero does not trap, the loop\n        // then runs no thread at all, and no object is loaded without any\n        // error.\n        for (size_t i = 0; i < items.size(); i++)\n        {\n            func(i);\n        }\n    }\n\n', 1),
     ],
+    # --- A ride's vehicles are drawn to measure them once, not at every load ---
+    "src/openrct2/object/RideObject.cpp": [
+        ('#include "ObjectRepository.h"\n', '#include "ObjectRepository.h"\n#include "../drawing/rct_store.h"\n', 1),
+        ("""                    set_vehicle_type_image_max_sizes(vehicleEntry, num_images);
+""", """                    // Three numbers a vehicle, kept in the store's list file.
+                    char noteKey[160];
+                    snprintf(
+                        noteKey, sizeof(noteKey), "size:%s#%d:%d:%08x", std::string(GetIdentifier()).c_str(), i,
+                        static_cast<int>(num_images), static_cast<unsigned>(vehicleEntry->flags));
+                    uint8_t note[3];
+                    if (rct_store_note_get(noteKey, note, sizeof(note)))
+                    {
+                        vehicleEntry->sprite_width = note[0];
+                        vehicleEntry->sprite_height_negative = note[1];
+                        vehicleEntry->sprite_height_positive = note[2];
+                    }
+                    else
+                    {
+                        set_vehicle_type_image_max_sizes(vehicleEntry, num_images);
+                        note[0] = vehicleEntry->sprite_width;
+                        note[1] = vehicleEntry->sprite_height_negative;
+                        note[2] = vehicleEntry->sprite_height_positive;
+                        rct_store_note_put(noteKey, note, sizeof(note));
+                    }
+""", 1),
+    ],
+    # --- A character's width is in the index: no pixels are read for it ---
+    "src/openrct2/drawing/Font.cpp": [
+        ("const rct_g1_element* g1 = gfx_get_g1_element(glyphIndex + SPR_CHAR_START + glyphOffset);",
+         "const rct_g1_element* g1 = gfx_get_g1_element_stored(glyphIndex + SPR_CHAR_START + glyphOffset);", 1),
+        ("const rct_g1_element* g1 = gfx_get_g1_element(glyphIndex + SPR_G2_CHAR_BEGIN + glyphOffset);",
+         "const rct_g1_element* g1 = gfx_get_g1_element_stored(glyphIndex + SPR_G2_CHAR_BEGIN + glyphOffset);", 1),
+        ('#include "Font.h"\n', '#include "Font.h"\n\n#include "rct_store.h"\n', 1),
+    ],
     "src/openrct2/object/ImageTable.cpp": [
         ('#include "ObjectFactory.h"', '#include "ObjectFactory.h"\n#include "../drawing/rct_store.h"', 1),
+        # "$G1" and "$CSG" sprites are taken as they are stored (a handle).
+        ("[](uint32_t idx) -> const rct_g1_element* { return gfx_get_g1_element(idx); }",
+         "[](uint32_t idx) -> const rct_g1_element* { return gfx_get_g1_element_stored(idx); }", 2),
+        # A sprite that is in the store already (of g1.dat, or of an object
+        # file that was just read) is not read back, copied and written
+        # again: the new table holds the same handle once more.
         ("""    RequiredImage(const rct_g1_element& orig)
     {
-""", """    RequiredImage(const rct_g1_element& stored)
+""", """    RequiredImage(const rct_g1_element& orig)
     {
-        const rct_g1_element& orig = *rct_store_resolve(&stored);
+        if (rct_store_is_handle(orig.offset))
+        {
+            g1 = orig;
+            rct_store_retain(g1.offset);
+            g1.flags &= ~G1_FLAG_HAS_ZOOM_SPRITE;
+            return;
+        }
 """, 1),
-        ("        auto orig = getter(idx);", "        auto orig = rct_store_resolve(getter(idx));", 1),
+        ("""        auto orig = getter(idx);
+        if (orig != nullptr)
+        {
+            auto length = g1_calculate_data_size(orig);
+            g1 = *orig;
+            g1.offset = new uint8_t[length];
+            std::memcpy(g1.offset, orig->offset, length);
+""", """        auto orig = getter(idx);
+        if (orig != nullptr)
+        {
+            g1 = *orig;
+            if (rct_store_is_handle(orig->offset))
+            {
+                rct_store_retain(g1.offset);
+            }
+            else
+            {
+                auto length = g1_calculate_data_size(orig);
+                g1.offset = new uint8_t[length];
+                std::memcpy(g1.offset, orig->offset, length);
+            }
+""", 1),
+        ("""    ~RequiredImage()
+    {
+        delete[] g1.offset;
+    }
+""", """    ~RequiredImage()
+    {
+        rct_store_release(g1.offset);
+    }
+""", 1),
         # The sprites of a loaded object go to the pack file, not to the heap
+        ("""    rct_g1_element newg1 = *g1;
+    auto length = g1_calculate_data_size(g1);
+    if (length == 0)
+""", """    rct_g1_element newg1 = *g1;
+    if (rct_store_is_handle(g1->offset))
+    {
+        newg1.offset = rct_store_length(g1->offset) == 0 ? nullptr : rct_store_retain(g1->offset);
+        _entries.push_back(std::move(newg1));
+        return;
+    }
+    auto length = g1_calculate_data_size(g1);
+    if (length == 0)
+""", 1),
         ("""        newg1.offset = new uint8_t[length];
         std::copy_n(g1->offset, length, newg1.offset);
 """, """        newg1.offset = rct_store_put(g1->offset, length);
+""", 1),
+        # An object file whose sprites are in the pack from an earlier run is
+        # not opened: the list file has what the object's table would hold.
+        ("""    auto objectPath = FindLegacyObject(name);
+    auto obj = ObjectFactory::CreateObjectFromLegacyFile(context->GetObjectRepository(), objectPath.c_str());
+    if (obj != nullptr)
+    {
+        auto& imgTable = static_cast<const Object*>(obj.get())->GetImageTable();
+        auto numImages = static_cast<int32_t>(imgTable.GetCount());
+        auto images = imgTable.GetImages();
+""", """    std::vector<rct_g1_element> listed;
+    const bool isListed = rct_store_list_find(name.c_str(), listed);
+    struct ListedRelease
+    {
+        std::vector<rct_g1_element>& elements;
+        ~ListedRelease()
+        {
+            for (auto& element : elements)
+            {
+                if (element.offset != nullptr)
+                {
+                    rct_store_release(element.offset);
+                }
+            }
+        }
+    } listedRelease{ listed };
+    std::string objectPath;
+    bool haveImages = isListed;
+    if (!isListed)
+    {
+        objectPath = FindLegacyObject(name);
+        auto obj = ObjectFactory::CreateObjectFromLegacyFile(context->GetObjectRepository(), objectPath.c_str());
+        if (obj != nullptr)
+        {
+            // All its sprites go to the pack now, and the list notes them.
+            auto& table = static_cast<const Object*>(obj.get())->GetImageTable();
+            auto legacyImages = table.GetImages();
+            listed.assign(legacyImages, legacyImages + table.GetCount());
+            for (auto& element : listed)
+            {
+                if (element.offset != nullptr)
+                {
+                    element.offset = rct_store_put(element.offset, g1_calculate_data_size(&element));
+                }
+            }
+            rct_store_list_add(name.c_str(), listed.data(), static_cast<uint32_t>(listed.size()));
+            haveImages = true;
+        }
+    }
+    if (haveImages)
+    {
+        auto numImages = static_cast<int32_t>(listed.size());
+        const rct_g1_element* images = listed.data();
 """, 1),
         ("            delete[] entry.offset;\n        }\n    }\n}", "            rct_store_release(entry.offset);\n        }\n    }\n}", 1),
     ],

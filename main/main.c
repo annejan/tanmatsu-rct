@@ -145,6 +145,7 @@ void app_main(void) {
 
 #ifndef RCT_RELEASE
     rct_autotest_load();
+    rct_script_load();
 #endif
     rct_screen_show("Loading...", "Power button: leave the game");
     tpk_sdlog_flush();
