@@ -13,6 +13,7 @@ submodule update that moves the text is seen at once. A file is written only
 when its content changes, so a second run compiles nothing again.
 """
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -74,6 +75,15 @@ static const rct_g1_element* gfx_get_g1_element_stored(int32_t image_id)
     # --- The C library of the badge ---
     "src/openrct2/core/FileStream.cpp": [
         ("#if defined(__linux__) && !defined(__ANDROID__)", "#if defined(__linux__) && !defined(__ANDROID__) && !defined(RCT_TANMATSU)", 1),
+    ],
+    # std::random_device has no source on the badge and throws there.
+    "src/openrct2/util/Util.cpp": [
+        ("    static std::mt19937 _prng(std::random_device{}());", """#ifdef RCT_TANMATSU
+    static std::mt19937 _prng(static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count()));
+#else
+    static std::mt19937 _prng(std::random_device{}());
+#endif""", 1),
+        ("#include <random>", "#include <chrono>\n#include <random>", 1),
     ],
     "src/openrct2/platform/Platform.Posix.cpp": [
         ("#    include <sys/stat.h>\n", """#    include <sys/stat.h>
@@ -248,10 +258,14 @@ def main():
             files[os.path.relpath(path, OVERLAY)] = read(path)
 
     # The engine is one task on the badge and a plugin there has no
-    # thread-local storage: these variables become plain ones. The painting
-    # threads stay off (multi_threading in config.ini, off by default).
+    # thread-local storage: these variables become plain ones. Inside a
+    # function "thread_local" also means "static", so that word takes its
+    # place there. The painting threads stay off (multi_threading in
+    # config.ini, off by default).
     for rel, data in files.items():
         if rel.startswith("src/openrct2") and rel.endswith((".cpp", ".h", ".hpp")) and b"thread_local " in data:
+            data = data.replace(b"static thread_local ", b"static ").replace(b"extern thread_local ", b"extern ")
+            data = re.sub(rb"(?m)^([ \t]+)thread_local ", rb"\1static ", data)
             files[rel] = data.replace(b"thread_local ", b"")
 
     wrong = 0
