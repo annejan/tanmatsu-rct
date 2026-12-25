@@ -429,6 +429,21 @@ static size_t RepeatSize(const uint8_t* src, size_t srcLength)
                 gScenarioSavePath = path;
 """, 1),
         ('#include "Context.h"\n', '#include "Context.h"\n\n#include "core/rct_port.h"\n#include "drawing/rct_store.h"\n', 1),
+        # PC test of saving (tools/host/save-test.sh): the scenario that was
+        # loaded goes to the file that RCT_SAVE_TEST names.
+        ("""                        throw std::runtime_error(".sea file may have been renamed.");
+                    }
+                    return true;
+""", """                        throw std::runtime_error(".sea file may have been renamed.");
+                    }
+#ifndef RCT_TANMATSU
+                    if (const char* saveTest = getenv("RCT_SAVE_TEST"))
+                    {
+                        Console::WriteLine("save test: %s", scenario_save(saveTest, 0x80000000) ? "saved" : "FAILED");
+                    }
+#endif
+                    return true;
+""", 1),
         # The time of the updates and of the drawing, for the port's log.
         ("""            while (_accumulator >= GAME_UPDATE_TIME_MS)
             {
@@ -508,6 +523,86 @@ static size_t RepeatSize(const uint8_t* src, size_t srcLength)
         ("const rct_g1_element* g1 = gfx_get_g1_element(glyphIndex + SPR_G2_CHAR_BEGIN + glyphOffset);",
          "const rct_g1_element* g1 = gfx_get_g1_element_stored(glyphIndex + SPR_G2_CHAR_BEGIN + glyphOffset);", 1),
         ('#include "Font.h"\n', '#include "Font.h"\n\n#include "rct_store.h"\n', 1),
+    ],
+    # --- Saving: 256 KB of tile pointers were on the stack (a stack
+    # protection fault on the badge, whose game stack is 256 KB) ---
+    "src/openrct2/rct2/S6Exporter.cpp": [
+        ("    RCT12TileElement* tilePointers[MAX_TILE_TILE_ELEMENT_POINTERS];\n",
+         "    std::vector<RCT12TileElement*> tilePointers(MAX_TILE_TILE_ELEMENT_POINTERS);\n", 1),
+        ("    RCT12TileElement** tile = tilePointers;\n", "    RCT12TileElement** tile = tilePointers.data();\n", 1),
+        # The checksum of the written file, in pieces (was: the whole file read back into memory).
+        ("""    auto data = stream->ReadArray<uint8_t>(fileSize);
+    uint32_t checksum = sawyercoding_calculate_checksum(data.get(), fileSize);
+""", """    uint32_t checksum = 0;
+    {
+        constexpr size_t pieceSize = 16 * 1024;
+        auto piece = std::make_unique<uint8_t[]>(pieceSize);
+        for (size_t done = 0; done < fileSize;)
+        {
+            const size_t count = std::min(pieceSize, fileSize - done);
+            stream->Read(piece.get(), count);
+            checksum += sawyercoding_calculate_checksum(piece.get(), count);
+            done += count;
+        }
+    }
+""", 1),
+    ],
+    # --- A chunk is encoded and written in pieces of 32 KB. Upstream takes a
+    # buffer of 16 MB for every chunk, and 6 MB plus twice the chunk's size
+    # inside the encoder; the park does not have that beside it on the badge.
+    # Each piece is encoded by itself (a repeat refers only to bytes of its own
+    # piece), so the result decodes as before and is some bytes longer.
+    "src/openrct2/util/SawyerCoding.h": [
+        ("size_t sawyercoding_write_chunk_buffer(uint8_t* dst_file, const uint8_t* src_buffer, sawyercoding_chunk_header chunkHeader);",
+         """size_t sawyercoding_write_chunk_buffer(uint8_t* dst_file, const uint8_t* src_buffer, sawyercoding_chunk_header chunkHeader);
+// One piece of a chunk with RLE (and the repeat encoding before it when
+// `repeat`). `work` holds 2 * length bytes, `dst` 2 * length + length / 32 + 16.
+size_t sawyercoding_encode_piece(const uint8_t* src, uint8_t* work, uint8_t* dst, size_t length, bool repeat);""", 1),
+    ],
+    "src/openrct2/util/SawyerCoding.cpp": [
+        ("""size_t sawyercoding_decode_sv4(const uint8_t* src, uint8_t* dst, size_t length, size_t bufferLength)
+""", """size_t sawyercoding_encode_piece(const uint8_t* src, uint8_t* work, uint8_t* dst, size_t length, bool repeat)
+{
+    if (!repeat)
+        return encode_chunk_rle(src, dst, length);
+    const size_t repeated = encode_chunk_repeat(src, work, length);
+    return encode_chunk_rle(work, dst, repeated);
+}
+
+size_t sawyercoding_decode_sv4(const uint8_t* src, uint8_t* dst, size_t length, size_t bufferLength)
+""", 1),
+    ],
+    "src/openrct2/rct12/SawyerChunkWriter.cpp": [
+        ('#include "../util/SawyerCoding.h"\n', '#include "../util/SawyerCoding.h"\n\n#include <algorithm>\n#include <memory>\n', 1),
+        ("""    auto data = std::make_unique<uint8_t[]>(MAX_COMPRESSED_CHUNK_SIZE);
+    size_t dataLength = sawyercoding_write_chunk_buffer(data.get(), static_cast<const uint8_t*>(src), header);
+""", """    if (gUseRLE && (encoding == SAWYER_ENCODING::RLE || encoding == SAWYER_ENCODING::RLECOMPRESSED))
+    {
+        constexpr size_t pieceSize = 32 * 1024;
+        auto work = std::make_unique<uint8_t[]>(pieceSize * 2);
+        auto encoded = std::make_unique<uint8_t[]>(pieceSize * 2 + pieceSize / 32 + 16);
+        const uint64_t headerAt = _stream->GetPosition();
+        header.length = 0;
+        _stream->Write(&header, sizeof(header));
+        const auto* bytes = static_cast<const uint8_t*>(src);
+        for (size_t done = 0; done < length;)
+        {
+            const size_t count = std::min(pieceSize, length - done);
+            const size_t written = sawyercoding_encode_piece(
+                bytes + done, work.get(), encoded.get(), count, encoding == SAWYER_ENCODING::RLECOMPRESSED);
+            _stream->Write(encoded.get(), written);
+            header.length += static_cast<uint32_t>(written);
+            done += count;
+        }
+        const uint64_t endAt = _stream->GetPosition();
+        _stream->SetPosition(headerAt);
+        _stream->Write(&header, sizeof(header));
+        _stream->SetPosition(endAt);
+        return;
+    }
+    auto data = std::make_unique<uint8_t[]>(length + sizeof(header) + 16);
+    size_t dataLength = sawyercoding_write_chunk_buffer(data.get(), static_cast<const uint8_t*>(src), header);
+""", 1),
     ],
     "src/openrct2/object/ImageTable.cpp": [
         ('#include "ObjectFactory.h"', '#include "ObjectFactory.h"\n#include "../drawing/rct_store.h"', 1),
