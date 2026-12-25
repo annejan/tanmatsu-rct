@@ -1,9 +1,12 @@
 # RollerCoaster Tycoon 2 (OpenRCT2 v0.3.5.1) on the Tanmatsu: notes
 
-State, 2026-12-25: a first run. The engine runs on the badge as a plugin in PSRAM, loads the scenario
-Forest Frontiers and draws it at 31.5 pictures a second, with 7.9 MB of PSRAM free. The load takes 141 s.
-Nobody played: no ride was built, no key or mouse button was pressed. Sound, saving and the full game data
-are not done. The numbers of the scouts are in SCOUT.md.
+State, 2026-12-25, after a test round with nobody at the badge: the engine runs on the badge as a plugin in
+PSRAM, loads the scenario Forest Frontiers in 19.8 s (141.6 s before the cuts) and draws it at 35.8 pictures
+a second with the game at its 40 updates a second while the view stands still, with 7.9 MB of PSRAM free.
+While the view scrolls the game falls to 26 updates a second and 5 to 18 pictures. A script sent mouse and
+key events through the input layer: a window opened, the view scrolled, a path tile was placed, the park
+was saved and loaded again. No person played, no ride was built, there is no sound, and the card holds the
+data of one park. The numbers of the scouts are in SCOUT.md.
 
 ## The human's answers
 
@@ -53,6 +56,10 @@ are not done. The numbers of the scouts are in SCOUT.md.
   was linked against another ELF).
 - Uploads: 65 to 73 KB/s. The set for one park is 17.0 MB in two archives, 4.1 minutes; the plugin is
   1.3 minutes.
+- A test without a person: `/sd/rct/script.txt` (the commands are at the top of `port/app/rct_script.c`);
+  it is renamed to `script.done` when read, so upload it before each run, with `autotest.txt`.
+- The app is removed from AppFS after a round: `./badgelink.sh appfs delete com.annejan.rct` in another
+  project's `badgelink/tools` (this project has no `badgelink/`).
 - A run without a person: `/sd/rct/autotest.txt` holds the seconds; the app saves `/sd/rct/shot.ppm`
   (400x240) and leaves for the launcher. `/sd/rct/verbose.txt` beginning with a "v" gives `--verbose`.
 - After a crash the next start of the app only writes the crash record to `/sd/rct/rct-log.txt` and goes
@@ -68,7 +75,9 @@ are not done. The numbers of the scouts are in SCOUT.md.
 | run 2 | hash fix, picture start at 800x480 | plugin loads in 0.70 s, 116 constructors in 37 ms, a C++ exception thrown and caught in the plugin, title screen at 37.1 pictures/s; the park failed: a 3.8 MB block with 4.1 MB free |
 | run 3, `65c39b9` less zip and PNG | memory work | 20.3 MB free before the plugin (was 18.3); park failed on `[ICECR1] Object not found`: a `.parkobj` (zip with PNG) |
 | run 4, `65c39b9` | `rct_mini` zip and PNG | object index made in 87 s; `Load access fault` in `PathElement::ShouldDrawPathOverSupports()`: no object was loaded (division by `hardware_concurrency()` = 0) |
-| run 5, this commit | objects loaded in a plain loop | Forest Frontiers loads in 141 s and is drawn, 31.5 pictures/s, 240 s without a fault, leaves for the launcher |
+| run 5, `2459b9e` | objects loaded in a plain loop | Forest Frontiers loads in 141 s and is drawn, 31.5 pictures/s, 240 s without a fault, leaves for the launcher |
+| runs 6 to 8, `1d9bc19` | load cuts, test script, engine times | first start 170.5 s (81.6 s for a new object index, 87.4 s for the park with a new pack), every later start 19.8 s; 35.8 pictures/s; the scripted clicks work; the first save: `Stack protection fault` |
+| runs 9 and 10, `7b897ed` | a saved park is written in pieces | save 2.5 s, load of it 5.2 s, the path tile is in it; a soak of 580 s with the view scrolling |
 
 ## Measured on the PC (one core, headless)
 
@@ -106,30 +115,78 @@ are not done. The numbers of the scouts are in SCOUT.md.
   paths, the date and the money: `host/badge/shot-run5.png` (git-ignored).
 - A USB mouse was on the badge and was recognised (5 buttons, wheel). Nobody moved it.
 
+## Test round with nobody at the badge (runs 6 to 10, 2026-12-25)
+
+Each line of a test is in a script on the card (`/sd/rct/script.txt`, `port/app/rct_script.c`; the scripts
+are in `host/scripts`, git-ignored, and their text is below). Mouse and key events enter the same queue as
+those of the keyboard and the USB mouse; `engine status` writes the game's state in one line of the log;
+`shot` saves the picture at 400x240. All pictures were looked at.
+
+| Test | Result | Numbers (all on the badge) |
+|---|---|---|
+| Load time with the cuts | passed | Engine start to first picture 19.8 s (runs 7, 8, 9, 10: 19.8, 19.9, 19.9, 19.8), was 141.6 s. PSRAM free 9.2 MB at 9 s (start-up done), 5.2 MB at 19 s (import), 7.86 MB in play. The first start after this build: 1.6 s start-up, 81.6 s for a new object index (339 files; the old one no longer matches, see lesson), 87.4 s for the park with an empty pack (34.5 MB written) |
+| 40 game updates a second | passed with the view still, failed while it scrolls | Still: 39.9 to 40.1 updates/s, 35.8 pictures/s, one update 1.1 to 1.2 ms, engine draw 11.4 ms, palette conversion 13.2 ms, longest gap 39 to 63 ms. With a window open: 23.5 to 24.1 pictures/s, 35.0 to 38.9 updates/s, draw 22.7 to 25.0 ms. Scrolling by the arrow keys (soak): 26.3 updates/s on average, see below |
+| Mouse: open a window | passed | Click on the objective window's close button: the window list goes from 4 to 3. Click on the toolbar's guests button: window class 24 at 0,30 with 350x330, in the picture |
+| Mouse: scroll the view | passed | Right button held, 150 pixels dragged: the view moved (picture). Arrow key held 2.5 s: the view moved further (picture) |
+| Mouse: place one path tile | passed | Toolbar path button: window class 20 opens. Click on the grass at 620,300: path elements 35 to 36, tile elements 69,415 to 69,416, cash 100,000 to 99,880, the tile and the price in the picture |
+| Save the park and load it again | failed at first, passed after a fix | Run 7: `Guru Meditation Error: Core 0 panic'ed (Stack protection fault)` at the save: upstream has 256 KB of tile pointers on the stack and takes buffers of 16 MB and 6 MB. Fixed in `7b897ed` (chunks written in pieces of 32 KB). Run 9: save in 2,484 ms, load of the saved file in 5,249 ms; after it tick 9,234, 36 path elements and cash 99,880 as before the save; the path tile is in the picture. PSRAM free during the save 3.14 MB, lowest in the run 1.45 MB |
+| Soak, 580 s, the view scrolling by the arrow keys | passed for memory, slow | 30 rounds of four keys of 4 s each. No fault. PSRAM free 7.86 to 7.92 MB at every mark, largest block 4.85 to 5.11 MB, internal 311 KB; lowest 2.03 MB, at the engine's own autosave after 5 minutes (one gap of 3.0 s between two pictures). Pack file 18,353,150 bytes at every look, 32,103 bytes written in the run; 667 cache misses and 376 KB read from the card in the whole run, against 24.0 million hits. Pictures a second: 4.9 to 18.2, average 11.8; updates a second average 26.3 (514 ticks in 19.3 s at every look); engine draw 39 to 175 ms a picture, average 84 ms |
+| Exit to the launcher three times, a clean start after each | passed | Power event from the script (the engine's own end, `The engine ended with 0`) in runs 6 and 9, the time limit in run 8, the script's `end` in run 10; the launcher answered `BADGELINK` each time and the next start loaded the park. Also a clean start after the crash of run 7 |
+
+Not in the table, seen on the way:
+
+- After the `Stack protection fault` the badge went back to the launcher by itself. The next start of the
+  app loaded the park as usual and wrote no crash record: the port kit's record does not catch this fault.
+- The pack file on the card is 34.5 MB, of which the list names 18.3 MB: the first start made the object
+  index, and that loads every object once and writes sprites that no list names. The next start takes the
+  pack from the end of the list on. The file is not made shorter.
+- The palette conversion did not get faster by four pixels a step at `-O3` (13.0 to 13.2 ms, was 14.2):
+  it is the memory that is slow, not the loop.
+- Without the lock in the sprite store and with the retained handles the engine draws a still view in
+  11.4 ms (the profile of run 5 gave about 9 ms of engine and 4 ms of mutex calls a picture).
+
+The scripts, as they ran:
+
+```
+# run 7 (b.txt)                         # run 9 (c.txt)                    # run 10 (soak.txt)
+mark first-picture                      engine point 27 2, down 1, up 1    loop 30
+engine point 27 2, down 1, up 1         engine point 1 11, down 1, up 1      key e04d 4000
+engine point 1 16, down 1, up 1         click 620 300                        key e050 4000
+drag 2 650 320 500 250 800              engine status, shot c1-before        engine status
+key e04d 2500                           engine save test1                    key e04b 4000
+engine point 1 11, down 1, up 1         engine load /sd/rct/user/save/test1.sv6   key e048 4000
+click 620 300                           engine status, shot c2-loaded        mark soak, wait 3000
+engine save test1 (the fault)           power                              endloop, end
+```
+
 ## Not verified
 
-- Play: no ride was built, no guest followed, no window used, no park saved. Run 5 had the park on the panel
-  for 98 s, with nobody at the badge.
-- Whether the game runs at its 40 ticks a second: the engine's own tick and draw times are not counted yet
-  (`rct_host_frame_stats` is not called; the log says 0.0 for both).
-- The pointer by USB mouse and the keys: the code is there (`rct_input.c`, `rct_sdl.cpp`) and the mouse is
-  recognised; no event was sent. The exit to the launcher is verified by the automatic test's time limit
-  only, not by the power button.
+- Play by a person: no ride was built, no guest was in the park (the scenario starts closed), no month
+  passed. The longest run had the park on the panel for 580 s.
+- The real USB mouse and the real keys: the script's events enter after the USB and keyboard drivers, so
+  those drivers, the pointer's speed and the feel are not tested. The real power button is not tested
+  (the script sends the same event).
+- A saved park is read by upstream's PC build with the same picture (`tools/host/save-test.sh`, Forest
+  Frontiers and Megaworld Park, PC only). The original game did not read one.
+- A park with guests and rides in it: the update time (1.1 ms now) and the entity memory will be higher.
 - Sound: there is none (a dummy audio context).
 - Larger parks. Megaworld Park needs 30 MB of heap on the PC with a 4 MB cache; it will not load.
-- A long session: the pack file grows with every object that loads and is made new at every start. Its
-  size on the card read 0 bytes after the run (the file was not closed); on the PC it is 19.9 MB.
+- A session longer than 10 minutes, and a pack file with the objects of many parks (on the PC three parks
+  give 66.4 MB of pack and 3.9 MB of list; the list is read whole at each start).
+- An autosave or a save when less than about 5 MB is free: the save takes 4.7 MB beside the park.
 - The `RCT_TANMATSU`-only paths of the patches (the list of object sprites that grows by 8,192, the map
   that grows by 8,192 elements) ran on the badge only as far as one park's load goes.
 - What happens when the card is full, or when memory runs out in play (an allocation that fails throws).
 
 ## What is next
 
-1. Load time: keep the pack file between runs (a list of the objects in it by checksum), read an object's
-   file once, do not draw a ride's vehicles to measure them when the sizes are in the pack's list.
-2. Convert only the rectangles that the engine drew (it keeps a dirty grid); drop the mutex in the store.
-3. The engine's tick and draw times in the log; a person at the badge with a mouse.
-4. Sound (`css1.dat` effects first), saving to `/sd/rct/user/save`, the full data set.
+1. Scrolling: the engine draws a moved view in 39 to 175 ms (a view that stands still: 11 ms). Profile one
+   scroll on the badge (the port kit's profiler keeps the last 60 s); candidates are the sort of the paint
+   list, the sprite cache (2 MB) against a forest of trees, and drawing at the next zoom level while the
+   view moves.
+2. Convert only the rectangles that the engine drew (it keeps a dirty grid): 13 ms of every picture.
+3. A person at the badge with a mouse; a park that is open, with guests.
+4. Sound (`css1.dat` effects first), the full data set, a save and load window that fits the keys.
 
 ## Lessons for the skill
 
@@ -202,6 +259,58 @@ are not done. The numbers of the scouts are in SCOUT.md.
   zlib are 480 lines and can be tested on the PC against zipfile and Pillow. Source:
   `port/plugin/rct_mini.cpp`, `tools/host/test-mini.sh`; badge run 3. Badge: yes. Belongs: choosing.md,
   the dependencies step.
+- A load of 141 s was three things, and one of them does not show on the PC. Count the system calls of the
+  PC build with `strace -f -y -e trace=read,lseek,openat,newfstatat` and sum them a file: 30,149 reads and
+  30,458 seeks of the port's own sprite file, 4,108 reads of `g1.dat`, 969 `stat` calls for 323 opens. On
+  the badge's FAT a `stat` or an open in a folder of 260 files is 26 ms and an open, read and parse of a
+  small JSON 60 to 80 ms (verbose log, run 4), so calls count more than bytes. Callgrind's list on the
+  same run named a directory scan as 27 % that the badge does not do (the PC's file system is case
+  sensitive, the engine's fallback is a recursive search). Source: `host/sysc.py`, commit `1d9bc19`.
+  Badge: yes (141.6 s to 19.8 s). Belongs: performance.md, load time: "count calls a file with strace
+  before instructions with callgrind; check each callgrind line against what the badge's file system does".
+- A cache file that is made at every start is not a cache. The sprite pack was made new at each start
+  (18 MB written, 90 s); now it stays, with a list file beside it that names each object's sprites by the
+  object's name and is written only after the pack is flushed, so a cut-off run leaves a list that is
+  shorter than the pack, never longer. Source: `rct_store.cpp` (`OpenKept`, `rct_store_sync`), commit
+  `1d9bc19`; `tools/host/compare.sh` runs each park new, kept and kept again. Badge: yes (32 KB written
+  in a run, was 18 MB). Belongs: performance.md, "data that does not fit in RAM".
+- An engine's index file that is checked by the size and date of every file costs one `stat` a file at
+  every start. Check it by the count and the names from the directory read (`d_type` says file or
+  folder on the badge's FAT), and one old index is made new once: 81.6 s for 339 objects here, so say it
+  in the release notes. Source: `patch_engine.py` (FileScanner.cpp, FileIndex.hpp), commit `1d9bc19`.
+  Badge: yes. Belongs: performance.md, load time.
+- Saving is its own memory test, and loading a park does not test it. OpenRCT2 v0.3.5.1 takes a 16 MB
+  buffer for every chunk it writes, 6 MB more in the encoder, reads the whole file back for the checksum
+  and has a 256 KB array on the stack; the first save on the badge was a `Stack protection fault`. Find
+  large frames in the plugin's disassembly before the badge does (`objdump -d`, the lines `add sp,sp,t0`
+  with the `lui t0` before them), and grep the writer for `malloc(0x` and `make_unique<uint8_t[]>`.
+  Source: commit `7b897ed`, `tools/host/save-test.sh`. Badge: yes (save 2.5 s, load 5.2 s, 3.1 MB free
+  during the save). Belongs: choosing.md, the memory step: "measure a save, not only a load"; and
+  diagnostics.md, stack faults.
+- A test script on the card, with the events entering the port's own input queue and one status line of
+  the game's state after each step, tested window, scroll, build, save and load with nobody at the badge
+  in five runs. Ask the engine where a button is (window class and widget number to screen place) in place
+  of fixed coordinates: the first guess of a place was wrong (a window lay over it) and the picture of the
+  run before showed it. Count game state (path elements, cash), not only pictures. Source:
+  `port/app/rct_script.c`, `rct_engine.cpp` (`rct_engine_commands`). Badge: yes. Belongs: port-kit
+  (a `tpk_script` next to the autotest) and SKILL.md, the unattended test.
+- A frame rate measured with the view standing still says little for a game that redraws only what
+  changed: 35.8 pictures a second still, 4.9 to 18.2 while the view scrolls, and the game then runs at
+  26 of its 40 updates a second. Let the soak scroll, and log updates a second beside pictures a second.
+  Source: runs 8 and 10, `host/badge/log-r9-soak.txt` (git-ignored). Badge: yes. Belongs: performance.md,
+  measuring, and choosing.md's instructions-per-frame step ("a full redraw, not an idle frame").
+- An unrolled loop at `-O3` did not make the 8-bit to RGB565 conversion of 800x480 faster (13.2 ms against
+  14.2 ms): the cost is the reads and writes of PSRAM. Source: `rct_video.c`, runs 5 and 8. Badge: yes.
+  Belongs: performance.md, the picture path (a negative result).
+- Sessions that share one identity at the tanmatsu MCP server cannot wait in line for the badge:
+  `badge_claim` with `wait_seconds` while another session of the same identity holds the claim is taken
+  as an extension and answers "claimed by" the new name. I installed an app inside hexen2-port's run that
+  way. Claim only after `badge_status` says "claim: free", and read it again after the claim: the holder
+  and the SD folders must be your own. Source: this test round, 18:05. Badge: yes. Belongs: the tanmatsu
+  skill, sharing the badge; and the MCP server (a claim should name its session, not the identity).
+- The port kit's crash record did not catch a `Stack protection fault`: the badge went to the launcher
+  and the next start found no record. The console had the only line. Source: run 7. Badge: yes.
+  Belongs: port-kit, `tpk_crashlog` (check the panic handler's path for this fault), diagnostics.md.
 - A file on the card cannot be removed over badgelink with the MCP tools. A switch that is "the file
   exists" stays on for ever: let the file's first character be the switch. An index file that must be
   made again: upload a few bytes over it. Source: `rct_engine.cpp` (verbose.txt); badge run 4 (the object
@@ -218,9 +327,11 @@ are not done. The numbers of the scouts are in SCOUT.md.
 - The data on the card is the set for one park (Forest Frontiers, 36.5 MB of 357 MB). The whole `Assets`
   folder takes about 85 minutes over badgelink; by card reader it is a copy of `gamedata/classic/Assets`
   under the names in README.md. Do you want that, and when?
-- `com.annejan.rct` (14 pages) is still in AppFS: I have no tool to remove my own app. It can go, or stay
-  for a playtest with the mouse.
-- The load takes 141 s. Is that worth work before anything else, or first a playtest?
+- `com.annejan.rct` is not in AppFS (removed after the test round); the data, the pack and the saved
+  park `user/save/test1.sv6` are in `/sd/rct`. A playtest needs an install of `build/tanmatsu/application.bin`
+  and `build/tanmatsu/rct.plg` on the card (they belong together).
+- Scrolling the view is slow (5 to 18 pictures a second). Is that the next work, or first a playtest?
+- The engine saves the park by itself every 5 minutes (a gap of 3 s). Keep it, make it rarer, or off?
 - Sound: RCT2's `css*.dat` are 60 MB of music and effects. Effects only first?
 - A park larger than Forest Frontiers may not fit (7.9 MB is free with this one; Megaworld Park needs
   about 13 MB more on the PC). Is "the small and middle parks" enough?

@@ -381,3 +381,19 @@ What part 2 did not see, and the badge showed:
   the whole 800x480 picture, about 28 % is the engine.
 
 Still not verified: see NOTES.md, "Not verified".
+
+## Part 4: after the test round (2026-12-25)
+
+All on the badge, Forest Frontiers, details in NOTES.md ("Test round with nobody at the badge").
+
+| | Part 3 (run 5) | Now (runs 6 to 10) |
+|---|---|---|
+| Engine start to first picture | 141.6 s | 19.8 s (170.5 s once, for a new object index and an empty pack) |
+| Pictures a second, view still | 31.5 | 35.8 |
+| Game updates a second, view still | not counted | 39.9 to 40.1 of 40 |
+| Pictures and updates a second, view scrolling | not measured | 4.9 to 18.2 (average 11.8) and 26.3 |
+| PSRAM free in play | 7.91 MB | 7.86 to 7.92 MB over 580 s |
+| Save and load of a park | not done | 2.5 s and 5.2 s; the save takes 4.7 MB beside the park |
+
+The go of part 2 stands for a park of this size. The open risk moved from memory and load time to the
+time of a full redraw: a view that moves costs 39 to 175 ms of engine drawing a picture.
