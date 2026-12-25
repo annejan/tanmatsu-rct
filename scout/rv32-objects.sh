@@ -16,7 +16,7 @@ mkdir -p "$OUT"
 FLAGS="-march=rv32imafc_zicsr_zifencei -mabi=ilp32f -Os -std=gnu++20 -fno-char8_t
  -ffunction-sections -fdata-sections -fstrict-aliasing -w
  -U__INT32_TYPE__ -D__INT32_TYPE__=int -U__UINT32_TYPE__ -D__UINT32_TYPE__=unsigned\ int
- -D_GNU_SOURCE -D__linux__=0
+ -D_GNU_SOURCE
  -DDISABLE_HTTP -DDISABLE_NETWORK -DDISABLE_TTF -DDISABLE_VERSION_CHECKER -DDISABLE_OPENGL
  -DDISABLE_FLAC -DDISABLE_VORBIS -DDOCDIR=\"/sd/rct\" -DJSON_HAS_FILESYSTEM=0 -DDEBUG=0 -DNDEBUG
  -I$SRC -isystem $INC -isystem $INC/SDL2 -isystem $SRC/thirdparty"
