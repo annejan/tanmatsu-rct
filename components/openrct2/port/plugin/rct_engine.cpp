@@ -31,6 +31,9 @@ namespace
 {
     class TanmatsuDrawingEngine final : public X8DrawingEngine
     {
+        static constexpr uint32_t panelWidth = 800, panelHeight = 480;
+        bool _started = false;
+
     public:
         explicit TanmatsuDrawingEngine(const std::shared_ptr<IUiContext>& uiContext)
             : X8DrawingEngine(uiContext)
@@ -41,10 +44,11 @@ namespace
         {
         }
 
+        // The engine asks for the size in its settings first (640x480) and
+        // for the window's size after that: only pictures of the panel's
+        // size are shown.
         void Resize(uint32_t width, uint32_t height) override
         {
-            if (!rct_host_video_start(static_cast<int>(width), static_cast<int>(height)))
-                throw std::runtime_error("No memory for the picture");
             ConfigureBits(width, height, width);
         }
 
@@ -63,6 +67,14 @@ namespace
 
         void EndDraw() override
         {
+            if (_width != panelWidth || _height != panelHeight)
+                return;
+            if (!_started)
+            {
+                if (!rct_host_video_start(panelWidth, panelHeight))
+                    throw std::runtime_error("No memory for the picture");
+                _started = true;
+            }
             rct_host_present(_bits, static_cast<int>(_pitch));
         }
     };
@@ -128,6 +140,18 @@ extern "C" int rct_engine_main(void)
         argv.push_back("--user-data-path=" RCT_DIR "/user");
         argv.push_back("--openrct2-data-path=" RCT_DIR "/openrct2");
         argv.push_back("--rct2-data-path=" RCT_DIR);
+        // For a look at a start that fails: every step of the engine in the
+        // log, when verbose.txt begins with a "v" (a file on the card cannot
+        // be removed over badgelink, so its text is the switch).
+        if (FILE* f = fopen(RCT_DIR "/verbose.txt", "r"))
+        {
+            int first = fgetc(f);
+            fclose(f);
+            if (first == 'v')
+            {
+                argv.push_back("--verbose");
+            }
+        }
         const auto argc = static_cast<int>(argv.size());
         argv.push_back(nullptr);
         rct_host_log(park.empty() ? "No park named: the title screen" : park.c_str());

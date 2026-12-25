@@ -101,9 +101,6 @@ namespace
         }
         if (_ringSize < 2 * RCT_STORE_SAFE_BYTES)
             _ringSize = 2 * RCT_STORE_SAFE_BYTES;
-        _ring = static_cast<uint8_t*>(RCT_STORE_ALLOC(_ringSize));
-        if (_ring == nullptr)
-            Fail("no memory for the cache");
         _pack = fopen(_packPath, "wb+");
         if (_pack == nullptr)
             Fail("cannot make the pack file");
@@ -211,6 +208,14 @@ namespace
 
     const uint8_t* Pixels(uint32_t index)
     {
+        // The cache is made at the first read: while a park's file is
+        // decoded, which is when memory is shortest, nothing is drawn.
+        if (_ring == nullptr)
+        {
+            _ring = static_cast<uint8_t*>(RCT_STORE_ALLOC(_ringSize));
+            if (_ring == nullptr)
+                Fail("no memory for the cache");
+        }
         Entry& e = _entries[index];
         if (e.length == 0)
             return _ring;
@@ -420,6 +425,26 @@ const rct_g1_element* rct_store_resolve(const rct_g1_element* element)
     out = *element;
     out.offset = const_cast<uint8_t*>(rct_store_pixels(element->offset));
     return &out;
+}
+
+void rct_store_rest()
+{
+    std::lock_guard<std::recursive_mutex> guard(_lock);
+    for (auto& r : _inRing)
+        Evict(r);
+    _inRing.clear();
+    _inRing.shrink_to_fit();
+    _head = 0;
+    for (auto& b : _bigs)
+    {
+        _entries[b.index].cachePos = kNotCached;
+        _stats.bigBytes -= _entries[b.index].length;
+        free(b.data);
+    }
+    _bigs.clear();
+    _resolvedNext = 0;
+    free(_ring);
+    _ring = nullptr;
 }
 
 void rct_store_get_stats(rct_store_stats* stats)

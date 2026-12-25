@@ -65,7 +65,9 @@ static bool load(load_job_t* job) {
     esp_app_get_elf_sha256(sha, sizeof(sha));
     const bool head_ok = fread(&h, 1, sizeof(h), f) == sizeof(h) && h.magic == RCT_PLUGIN_MAGIC &&
                          h.head_version == RCT_PLUGIN_HEAD_VERSION;
-    if (!head_ok || strncmp(h.app_elf_sha256, sha, 64) != 0) {
+    // ESP-IDF gives the first CONFIG_APP_RETRIEVE_LEN_ELF_SHA characters (9
+    // by default): those are compared.
+    if (!head_ok || strlen(sha) < 8 || strncmp(h.app_elf_sha256, sha, strlen(sha)) != 0) {
         ESP_LOGE(TAG, "%s is of app %.16s, this app is %.16s", job->path, head_ok ? h.app_elf_sha256 : "(no plugin)", sha);
         snprintf(job->error, job->error_size,
                  "The engine file does not belong to this app:\n%s\n\nCopy rct.plg of the same release as the app to the "

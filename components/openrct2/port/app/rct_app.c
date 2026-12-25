@@ -205,6 +205,8 @@ static void game_main(void* arg) {
         fatal(error);
     }
     rct_screen_show("Loading the park...", "Power button: leave the game");
+    // The text stays on the panel; its 768 KB go to the park that loads.
+    rct_screen_end();
 #ifndef RCT_RELEASE
     tpk_profiler_start(game_task, 0);  // the last minute, for port-kit/tools/profile_report.py
 #endif

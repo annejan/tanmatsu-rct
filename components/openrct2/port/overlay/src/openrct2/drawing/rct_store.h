@@ -64,4 +64,8 @@ const rct_g1_element* rct_store_resolve(const rct_g1_element* element);
 // The pixels of a handle, in RAM. Same lifetime as a resolved element.
 const uint8_t* rct_store_pixels(const uint8_t* offset);
 
+// Gives the cache's memory back; the next sprite that is drawn makes it
+// again. For the moments when memory is shortest: a park that loads.
+void rct_store_rest();
+
 void rct_store_get_stats(rct_store_stats* stats);

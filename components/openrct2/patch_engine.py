@@ -24,6 +24,14 @@ PATCHES = {
     # --- Sprite pixels stay on the card (port/overlay/.../rct_store.h) ---
     "src/openrct2/drawing/Drawing.Sprite.cpp": [
         ('#include <vector>\n', '#include <vector>\n#include "rct_store.h"\n', 1),
+        # The list of the objects' sprites grows by 8192, not to twice its size.
+        ("_imageListElements.resize(std::max<size_t>(256, _imageListElements.size() * 2));",
+         """#ifdef RCT_TANMATSU
+                    _imageListElements.reserve(_imageListElements.size() + 8192);
+                    _imageListElements.resize(_imageListElements.size() + 8192);
+#else
+                    _imageListElements.resize(std::max<size_t>(256, _imageListElements.size() * 2));
+#endif""", 1),
         # g1.dat: keep the index, leave the 16.5 MB of pixels in the file
         ("""        _g1.data = fs.ReadArray<uint8_t>(_g1.header.total_size);
 
@@ -104,8 +112,9 @@ static int pclose(FILE*)
     # --- No 16 MB block for every chunk that is decoded ---
     # Upstream allocates the largest size a chunk may have and lets the
     # operating system leave the unused pages out. The badge has no such
-    # pages: a chunk gets a block of twice its packed size, doubled until it
-    # fits, and a chunk with a known destination is decoded straight into it.
+    # pages and 4 MB free when a park loads: the size that a chunk decodes
+    # to is counted first, every block is that large, and a chunk with a
+    # known destination is decoded straight into it.
     "src/openrct2/rct12/SawyerChunkReader.h": [
         ("    static void* AllocateLargeTempBuffer();",
          """    static void* AllocateLargeTempBuffer();
@@ -142,32 +151,45 @@ static int pclose(FILE*)
     auto chunk = ReadChunk();
 """, """uint8_t* SawyerChunkReader::DecodeGrowing(const void* src, const sawyercoding_chunk_header& header, size_t& length)
 {
-    for (size_t capacity = std::max<size_t>(header.length * 2, 4096);; capacity *= 2)
-    {
-        capacity = std::min(capacity, MAX_UNCOMPRESSED_CHUNK_SIZE);
-        auto buffer = static_cast<uint8_t*>(std::malloc(capacity));
-        if (buffer == nullptr)
+    auto src8 = static_cast<const uint8_t*>(src);
+    auto allocate = [](size_t capacity) {
+        if (capacity > MAX_UNCOMPRESSED_CHUNK_SIZE)
+        {
+            throw SawyerChunkException(EXCEPTION_MSG_DESTINATION_TOO_SMALL);
+        }
+        auto block = static_cast<uint8_t*>(std::malloc(capacity));
+        if (block == nullptr)
         {
             throw std::runtime_error("Unable to allocate large temporary buffer.");
         }
-        try
+        return block;
+    };
+    uint8_t* buffer = nullptr;
+    try
+    {
+        if (header.encoding == CHUNK_ENCODING_RLECOMPRESSED)
         {
-            length = DecodeChunk(buffer, capacity, src, header);
-            if (length != 0 && length < capacity)
-            {
-                auto fitted = static_cast<uint8_t*>(std::realloc(buffer, length));
-                if (fitted != nullptr)
-                    buffer = fitted;
-            }
-            return buffer;
+            // The first step's result once, and from it the size of the second.
+            size_t immCapacity = RleSize(src8, header.length) + 16;
+            auto imm = std::unique_ptr<uint8_t, decltype(&std::free)>(allocate(immCapacity), &std::free);
+            size_t immLength = DecodeChunkRLE(imm.get(), immCapacity, src, header.length);
+            size_t capacity = RepeatSize(imm.get(), immLength) + 16;
+            buffer = allocate(capacity);
+            length = DecodeChunkRepeat(buffer, capacity, imm.get(), immLength);
         }
-        catch (const SawyerChunkException&)
+        else
         {
-            std::free(buffer);
-            if (capacity >= MAX_UNCOMPRESSED_CHUNK_SIZE)
-                throw;
+            size_t capacity = (header.encoding == CHUNK_ENCODING_RLE ? RleSize(src8, header.length) : header.length) + 16;
+            buffer = allocate(capacity);
+            length = DecodeChunk(buffer, capacity, src, header);
         }
     }
+    catch (const std::exception&)
+    {
+        std::free(buffer);
+        throw;
+    }
+    return buffer;
 }
 
 void SawyerChunkReader::ReadChunk(void* dst, size_t length)
@@ -202,13 +224,131 @@ void SawyerChunkReader::ReadChunk(void* dst, size_t length)
 """, 1),
         ("""        static_cast<uint8_t*>(AllocateLargeTempBuffer()), &FreeLargeTempBuffer);
     auto immLength = DecodeChunkRLE(immBuffer.get(), MAX_UNCOMPRESSED_CHUNK_SIZE, src, srcLength);
-""", """        static_cast<uint8_t*>(std::malloc(std::min(MAX_UNCOMPRESSED_CHUNK_SIZE, dstCapacity * 2 + 4096))), &FreeLargeTempBuffer);
+""", """        static_cast<uint8_t*>(std::malloc(immCapacity)), &FreeLargeTempBuffer);
     if (immBuffer == nullptr)
     {
         throw std::runtime_error("Unable to allocate large temporary buffer.");
     }
-    auto immLength = DecodeChunkRLE(immBuffer.get(), std::min(MAX_UNCOMPRESSED_CHUNK_SIZE, dstCapacity * 2 + 4096), src, srcLength);
+    auto immLength = DecodeChunkRLE(immBuffer.get(), immCapacity, src, srcLength);
 """, 1),
+        ("""    auto immBuffer = std::unique_ptr<uint8_t, decltype(&FreeLargeTempBuffer)>(
+""", """    size_t immCapacity = std::min(MAX_UNCOMPRESSED_CHUNK_SIZE, RleSize(static_cast<const uint8_t*>(src), srcLength) + 16);
+    auto immBuffer = std::unique_ptr<uint8_t, decltype(&FreeLargeTempBuffer)>(
+""", 1),
+        ("constexpr size_t MAX_UNCOMPRESSED_CHUNK_SIZE = 16 * 1024 * 1024;\n", """constexpr size_t MAX_UNCOMPRESSED_CHUNK_SIZE = 16 * 1024 * 1024;
+
+// The size that DecodeChunkRLE() and DecodeChunkRepeat() will write.
+static size_t RleSize(const uint8_t* src, size_t srcLength)
+{
+    size_t size = 0;
+    for (size_t i = 0; i < srcLength; i++)
+    {
+        uint8_t code = src[i];
+        if (code & 128)
+        {
+            i++;
+            size += 257 - code;
+        }
+        else
+        {
+            size += code + 1;
+            i += code + 1;
+        }
+    }
+    return size;
+}
+
+static size_t RepeatSize(const uint8_t* src, size_t srcLength)
+{
+    size_t size = 0;
+    for (size_t i = 0; i < srcLength; i++)
+    {
+        if (src[i] == 0xFF)
+        {
+            i++;
+            size++;
+        }
+        else
+        {
+            size += (src[i] & 7) + 1;
+        }
+    }
+    return size;
+}
+""", 1),
+    ],
+    # --- An entity slot of 320 bytes on the badge ---
+    # 10,000 slots of 512 bytes are 5.1 MB. The largest entity, a guest, is
+    # 304 bytes on the badge (port/plugin/rct_stubs.cpp checks it).
+    "src/openrct2/world/Sprite.h": [
+        ("    uint8_t pad_00[0x200];", "    uint8_t pad_00[RCT_ENTITY_BYTES];", 1),
+        ("assert_struct_size(rct_sprite, 0x200);", "assert_struct_size(rct_sprite, RCT_ENTITY_BYTES);", 1),
+        ("#pragma pack(push, 1)\n", """#ifdef RCT_TANMATSU
+#    define RCT_ENTITY_BYTES 0x140
+#else
+#    define RCT_ENTITY_BYTES 0x200
+#endif
+
+#pragma pack(push, 1)
+""", 1),
+    ],
+    # --- The map's elements: the count that the park has, not a doubling ---
+    # A vector that grows by emplace_back() holds the old and the new block
+    # at each step (1 MB + 2 MB at the last one) and ends with up to twice
+    # the park's elements. The park's count is known before the first one.
+    "src/openrct2/rct2/S6Importer.cpp": [
+        ("""        std::vector<TileElement> tileElements;
+        for (TileCoordsXY coords = { 0, 0 }; coords.y < MAXIMUM_MAP_SIZE_TECHNICAL; coords.y++)
+""", """        std::vector<TileElement> tileElements;
+        {
+            size_t count = 0;
+            for (TileCoordsXY coords = { 0, 0 }; coords.y < RCT2_MAXIMUM_MAP_SIZE_TECHNICAL; coords.y++)
+            {
+                for (coords.x = 0; coords.x < RCT2_MAXIMUM_MAP_SIZE_TECHNICAL; coords.x++)
+                {
+                    count++;
+                    auto element = tilePointerIndex.GetFirstElementAt(coords);
+                    if (element != nullptr)
+                    {
+                        while (!(element++)->IsLastForTile())
+                        {
+                            count++;
+                        }
+                    }
+                }
+            }
+            // Room to build for a while before the first reorganisation.
+            tileElements.reserve(count + 4096);
+        }
+        for (TileCoordsXY coords = { 0, 0 }; coords.y < MAXIMUM_MAP_SIZE_TECHNICAL; coords.y++)
+""", 1),
+    ],
+    "src/openrct2/world/Map.cpp": [
+        ("    auto newCapacity = _tileElements.capacity() * 2;", """#ifdef RCT_TANMATSU
+    // Not twice: the old and the new block are both there for a moment.
+    auto newCapacity = _tileElements.capacity() + 8192;
+#else
+    auto newCapacity = _tileElements.capacity() * 2;
+#endif""", 1),
+    ],
+    # --- A park that loads gets the sprite cache's memory ---
+    "src/openrct2/Context.cpp": [
+        ("""        bool LoadParkFromStream(IStream* stream, const std::string& path, bool loadTitleScreenFirstOnFail) final override
+        {
+""", """        bool LoadParkFromStream(IStream* stream, const std::string& path, bool loadTitleScreenFirstOnFail) final override
+        {
+            rct_store_rest();
+""", 1),
+        # Loading a ride's object draws its vehicles to measure them.
+        ("""                _objectManager->LoadObjects(result.RequiredObjects);
+                parkImporter->Import();
+                gScenarioSavePath = path;
+""", """                _objectManager->LoadObjects(result.RequiredObjects);
+                rct_store_rest();
+                parkImporter->Import();
+                gScenarioSavePath = path;
+""", 1),
+        ('#include "Context.h"\n', '#include "Context.h"\n\n#include "drawing/rct_store.h"\n', 1),
     ],
     "src/openrct2/object/ImageTable.cpp": [
         ('#include "ObjectFactory.h"', '#include "ObjectFactory.h"\n#include "../drawing/rct_store.h"', 1),

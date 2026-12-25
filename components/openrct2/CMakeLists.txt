@@ -22,8 +22,9 @@ if(CMAKE_BUILD_EARLY_EXPANSION)
     return()
 endif()
 
-# The first build's engine is 12,238,528 bytes in memory, 7.0 MB of it .bss.
-set(RCT_PLUGIN_AREA_KB 12288 CACHE STRING "Size of the PSRAM area that holds the engine: code, data and .bss")
+# The engine is 10.3 MB in memory, 5.1 MB of it .bss. link_plugin.py says
+# the size and stops when it does not fit.
+set(RCT_PLUGIN_AREA_KB 10368 CACHE STRING "Size of the PSRAM area that holds the engine: code, data and .bss")
 
 file(GLOB app_srcs CONFIGURE_DEPENDS port/app/*.c)
 idf_component_register(

@@ -7,13 +7,17 @@
 // (components/openrct2/CMakeLists.txt) and answered here.
 
 #include "rct_host.h"
+#include "rct_mini.h"
 
 #include <openrct2-ui/UiContext.h>
 #include <openrct2/config/Config.h>
 #include <openrct2/core/Crypt.h>
+#include <openrct2/core/File.h>
 #include <openrct2/core/IStream.hpp>
 #include <openrct2/core/Imaging.h>
+#include <openrct2/core/MemoryStream.h>
 #include <openrct2/core/RTL.h>
+#include <openrct2/core/String.hpp>
 #include <openrct2/core/Zip.h>
 #include <openrct2/localisation/Language.h>
 #include <openrct2/platform/Crash.h>
@@ -21,46 +25,202 @@
 #include <openrct2/platform/platform.h>
 #include <openrct2/ui/UiContext.h>
 
-// ---- core/Zip.cpp (libzip): .parkobj and .parkseq files are not read ----
-std::optional<size_t> IZipArchive::GetIndexFromPath(std::string_view) const
+// ---- An entity slot is 320 bytes here (patch_engine.py, world/Sprite.h) ----
+#include <openrct2/peep/Guest.h>
+#include <openrct2/peep/Staff.h>
+#include <openrct2/ride/Vehicle.h>
+#include <openrct2/world/Sprite.h>
+static_assert(sizeof(Guest) <= sizeof(rct_sprite), "a guest does not fit an entity slot");
+static_assert(sizeof(Staff) <= sizeof(rct_sprite), "a staff member does not fit an entity slot");
+static_assert(sizeof(Vehicle) <= sizeof(rct_sprite), "a vehicle does not fit an entity slot");
+
+// ---- core/Zip.cpp (libzip): .parkobj files are read with rct_mini, none is written ----
+static std::string NormaliseZipPath(std::string_view path)
 {
+    std::string result(path);
+    for (auto& ch : result)
+    {
+        if (ch == '\\')
+        {
+            ch = '/';
+        }
+    }
+    return result;
+}
+
+std::optional<size_t> IZipArchive::GetIndexFromPath(std::string_view path) const
+{
+    auto normalisedPath = NormaliseZipPath(path);
+    if (!normalisedPath.empty())
+    {
+        auto numFiles = GetNumFiles();
+        for (size_t i = 0; i < numFiles; i++)
+        {
+            if (NormaliseZipPath(GetFileName(i)) == normalisedPath)
+            {
+                return i;
+            }
+        }
+    }
     return std::nullopt;
 }
 
-bool IZipArchive::Exists(std::string_view) const
+bool IZipArchive::Exists(std::string_view path) const
 {
-    return false;
+    return GetIndexFromPath(path).has_value();
 }
+
+namespace
+{
+    class MiniZipArchive final : public IZipArchive
+    {
+        FILE* _file;
+        std::vector<rct_mini::ZipEntry> _entries;
+
+    public:
+        explicit MiniZipArchive(std::string_view path)
+        {
+            _file = fopen(std::string(path).c_str(), "rb");
+            if (_file == nullptr)
+            {
+                throw IOException("Unable to open zip file: " + std::string(path));
+            }
+            if (!rct_mini::ZipList(_file, _entries))
+            {
+                fclose(_file);
+                throw IOException("Not a zip file that is read here: " + std::string(path));
+            }
+        }
+
+        ~MiniZipArchive() override
+        {
+            fclose(_file);
+        }
+
+        size_t GetNumFiles() const override
+        {
+            return _entries.size();
+        }
+
+        std::string GetFileName(size_t index) const override
+        {
+            return index < _entries.size() ? _entries[index].name : std::string();
+        }
+
+        uint64_t GetFileSize(size_t index) const override
+        {
+            return index < _entries.size() ? _entries[index].size : 0;
+        }
+
+        std::vector<uint8_t> GetFileData(std::string_view path) const override
+        {
+            std::vector<uint8_t> data;
+            auto index = GetIndexFromPath(path);
+            if (index.has_value() && !rct_mini::ZipRead(_file, _entries[*index], data))
+            {
+                throw IOException("A damaged file in a zip: " + std::string(path));
+            }
+            return data;
+        }
+
+        std::unique_ptr<OpenRCT2::IStream> GetFileStream(std::string_view path) const override
+        {
+            if (!GetIndexFromPath(path).has_value())
+            {
+                return nullptr;
+            }
+            return std::make_unique<OpenRCT2::MemoryStream>(GetFileData(path));
+        }
+
+        void SetFileData(std::string_view path, std::vector<uint8_t>&&) override
+        {
+            throw IOException("Zip archives are not written on the badge: " + std::string(path));
+        }
+
+        void DeleteFile(std::string_view path) override
+        {
+            throw IOException("Zip archives are not written on the badge: " + std::string(path));
+        }
+
+        void RenameFile(std::string_view path, std::string_view) override
+        {
+            throw IOException("Zip archives are not written on the badge: " + std::string(path));
+        }
+    };
+} // namespace
 
 namespace Zip
 {
-    std::unique_ptr<IZipArchive> Open(std::string_view path, ZIP_ACCESS)
+    std::unique_ptr<IZipArchive> Open(std::string_view path, ZIP_ACCESS access)
     {
-        throw IOException("Zip archives are not read on the badge: " + std::string(path));
+        if (access != ZIP_ACCESS::READ)
+        {
+            throw IOException("Zip archives are not written on the badge: " + std::string(path));
+        }
+        return std::make_unique<MiniZipArchive>(path);
     }
 
-    std::unique_ptr<IZipArchive> TryOpen(std::string_view, ZIP_ACCESS)
+    std::unique_ptr<IZipArchive> TryOpen(std::string_view path, ZIP_ACCESS access)
     {
-        return nullptr;
+        try
+        {
+            return Open(path, access);
+        }
+        catch (const std::exception&)
+        {
+            return nullptr;
+        }
     }
 } // namespace Zip
 
-// ---- core/Imaging.cpp (libpng): no PNG pictures, no screenshots ----
+// ---- core/Imaging.cpp (libpng): PNG pictures are read with rct_mini, none is written ----
 namespace Imaging
 {
-    IMAGE_FORMAT GetImageFormatFromPath(std::string_view)
+    IMAGE_FORMAT GetImageFormatFromPath(std::string_view path)
     {
+        if (String::EndsWith(path, ".png", true))
+        {
+            return IMAGE_FORMAT::PNG;
+        }
         return IMAGE_FORMAT::UNKNOWN;
     }
 
-    Image ReadFromFile(std::string_view path, IMAGE_FORMAT)
+    Image ReadFromBuffer(const std::vector<uint8_t>& buffer, IMAGE_FORMAT format)
     {
-        throw std::runtime_error("Pictures are not read on the badge: " + std::string(path));
+        if (format != IMAGE_FORMAT::PNG && format != IMAGE_FORMAT::PNG_32)
+        {
+            throw std::runtime_error("Only PNG pictures are read on the badge");
+        }
+        // As upstream's ReadPng(): Depth and Stride say 8 bits for every
+        // picture that was not asked for as 32.
+        bool expandTo32 = format == IMAGE_FORMAT::PNG_32;
+        rct_mini::Png png;
+        const char* error = rct_mini::PngDecode(buffer.data(), buffer.size(), expandTo32, png);
+        if (error != nullptr)
+        {
+            throw std::runtime_error(error);
+        }
+        Image img;
+        img.Width = png.width;
+        img.Height = png.height;
+        img.Depth = expandTo32 ? 32 : 8;
+        img.Stride = png.width * (expandTo32 ? 4 : 1);
+        if (!png.rgba)
+        {
+            // Upstream's block is 4 bytes a pixel for every picture.
+            png.pixels.resize(static_cast<size_t>(png.width) * png.height * 4);
+        }
+        img.Pixels = std::move(png.pixels);
+        return img;
     }
 
-    Image ReadFromBuffer(const std::vector<uint8_t>&, IMAGE_FORMAT)
+    Image ReadFromFile(std::string_view path, IMAGE_FORMAT format)
     {
-        throw std::runtime_error("Pictures are not read on the badge");
+        if (format == IMAGE_FORMAT::AUTOMATIC)
+        {
+            format = GetImageFormatFromPath(path);
+        }
+        return ReadFromBuffer(File::ReadAllBytes(path), format);
     }
 
     void WriteToFile(std::string_view path, const Image&, IMAGE_FORMAT)
@@ -228,14 +388,15 @@ mode_t umask(mode_t)
     return 0;
 }
 
+// Not 0: the engine warns a user who runs it as root.
 uid_t getuid(void)
 {
-    return 0;
+    return 1000;
 }
 
 uid_t geteuid(void)
 {
-    return 0;
+    return 1000;
 }
 
 struct passwd* getpwuid(uid_t)
