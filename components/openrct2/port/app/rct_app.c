@@ -245,7 +245,42 @@ static void prepare_object_list(bool fresh) {
     ESP_LOGI(TAG, "The list of objects that came with OpenRCT2's data: %s", ok ? "copied to the user folder" : "could not be copied");
 }
 
+#ifndef RCT_RELEASE
+// A test's way to a card as a new player has it, without a card reader:
+// with a file fresh.txt in the game's folder, OpenRCT2's data and what the
+// app made from the files (the lists, the sprite cache) get another name
+// (*.wasN). Nothing is deleted, and the game's files and the saved parks
+// stay.
+static void test_fresh_card(void) {
+    if (!exists(RCT_GAME_DIR "/fresh.txt")) {
+        return;
+    }
+    static char paths[6][112];
+    snprintf(paths[0], sizeof(paths[0]), RCT_GAME_DIR "/openrct2");
+    const char* const made[] = {"objects.idx", "tracks.idx", "scenarios.idx", "sprites.pak", "sprites.pak.idx"};
+    for (size_t i = 0; i < 5; i++) {
+        snprintf(paths[i + 1], sizeof(paths[0]), "%s/user/%s", rct_host_data_dir(), made[i]);
+    }
+    for (size_t i = 0; i < 6; i++) {
+        char to[128];
+        for (int n = 1; n < 100 && exists(paths[i]); n++) {
+            snprintf(to, sizeof(to), "%.111s.was%d", paths[i], n);
+            if (!exists(to)) {
+                const int err = rename(paths[i], to) == 0 ? 0 : errno;
+                ESP_LOGI(TAG, "fresh.txt: %s -> %s: %s", paths[i], to, err == 0 ? "done" : strerror(err));
+                break;
+            }
+        }
+    }
+    unlink(RCT_GAME_DIR "/fresh.txt.done");
+    rename(RCT_GAME_DIR "/fresh.txt", RCT_GAME_DIR "/fresh.txt.done");
+}
+#endif
+
 static void prepare_files(void) {
+#ifndef RCT_RELEASE
+    test_fresh_card();
+#endif
     // OpenRCT2's own data. The archive that came with the app stays where
     // the app repository put it, and is unpacked when the card has another
     // version of the data or none; version.txt is the last file in it, so an

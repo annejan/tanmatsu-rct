@@ -628,6 +628,71 @@ with the test file.
 ELF's code was running (`badge_recover` matched it) and `last.txt` had been written again 30 s after
 the start, which the app does when the park is on the panel.
 
+## The list of objects, solved for a new player (2026-12-26, late evening; PC only)
+
+The long slot left two faults: a card without OpenRCT2's whole `object` folder, and a list of the
+objects that the badge could not make (17 minutes, then `std::bad_alloc` for 13,631,488 bytes at object
+1,520 of 2,144). Both are closed on the PC; **nothing of this section ran on the badge**.
+
+**What the 13.6 MB was.** Upstream reads every object's sprites while it makes `objects.idx`, unless it
+runs without graphics (`ObjectFactory.cpp`: `ReadObjectContext(..., !gOpenRCT2NoGraphics, ...)`). The PC
+tool `scan-objects` sets "no graphics", the badge does not. So on the badge the list job read the
+original game's file for each of the 2,144 objects, copied all its sprites to the sprite store's pack
+file, and added a record to the store's list, which stays in memory until `rct_store_sync()`. Nobody
+calls that during the list job. The record list is a `std::vector<uint8_t>` that grows to twice its
+size: 4,484 bytes an object, 6.5 MiB at object 1,520, and the next step is 13 MiB. That also explains
+the 0.6 s an object: it wrote 200 MB to the card.
+- Found by the numbers first (13,631,488 = 13 * 2^20, one buffer; free memory fell 3.7 MB at 450 s,
+  which is 6.5 MiB / 2 at 0.6 s an object), then on the PC: `scan-objects` in the sandbox at the badge's
+  paths, with gdb setting `gOpenRCT2NoGraphics = false` at `ObjectRepository::Construct`. Before the fix:
+  pack file 200,890,129 bytes, list file 8 bytes (nothing written: all of it in memory), 7.0 s in place
+  of 0.3 s. An earlier gdb session that "never hit" a large `malloc` had no breakpoint at all (the
+  symbol was not there before the program started), and the PC tool does not take this path anyway.
+- Fix 1 (`patch_engine.py`, `ObjectRepository.cpp` and `ObjectFactory.cpp`; `gRctIndexing` in
+  `rct_port.h`): no object reads sprites while the list is made. No field of the list comes from a
+  sprite: the list is the same file, byte for byte but for padding, with and without sprites, and with
+  `-funsigned-char`. PC, graphics on: pack file 0 bytes, 0.3 s.
+- Fix 2 (`rct_store.cpp`): the store writes its waiting records when they pass 128 KB. PC, with fix 1
+  switched off (`RCT_INDEX_IMAGES=1`): pack 199 MB, list file 9,091,377 bytes on the card and not in
+  memory. `compare.sh`: 9 pictures equal, with the list now written in pieces while a park loads.
+- Not known: how long the list takes on the badge now. It opens and parses 2,144 small files; the
+  unpacker wrote them at 0.13 s a file, so some minutes is the guess. A bar shows it and it counts as
+  progress for the stall detector. A player does not meet it: see below.
+
+**OpenRCT2's data comes with the app.** `tools/make-openrct2-data.py` makes `rct-openrct2.tgz`
+(3,493,383 bytes, 2,175 files): `g2.dat`, `language/` and `object/` out of OpenRCT2's own release file
+`OpenRCT2-0.3.5.1-linux-i686.tar.gz` (sha256 in the tool; the same bytes as the data of a local build),
+the list `objects.idx` made by this port's PC build at the badge's paths (`/sd/rct/openrct2/...`, light
+scan, en-GB: in bubblewrap here, with links in `/sd/rct` in CI), `version.txt`, and the notices. The
+same input gives the same archive (header padding of the list zeroed, gzip without a time).
+- The app (`prepare_files` in `rct_app.c`): when `/sd/rct/openrct2/version.txt` is not
+  `RCT_DATA_VERSION`, it unpacks `/sd/apps/com.annejan.rct/rct-openrct2.tgz` to `/sd/rct` and leaves the
+  archive there (the app repository looks after its assets); a copy in `/sd/rct` is unpacked and renamed
+  like every archive. `version.txt` is the last file in the archive, so a cut unpacking repeats. Then
+  it copies `openrct2/objects.idx` to the user folder of the edition in use when that has none, or
+  when the data was unpacked at this start.
+- `tools/host/test-unpack.sh`: the app's unpacker, compiled for the PC, gives the 2,175 files as packed.
+- CI: a job `data` builds the PC engine and the archive and attaches it to the release; the store
+  entry has it as a second asset. The job's steps ran in an `ubuntu:24.04` container here (see below).
+- Licences: `g2.dat` and the texts are OpenRCT2's, GPL-3.0. The objects are OpenRCT2/objects 1.0.21:
+  the repository's `LICENCE` is CC BY 4.0 (GitHub's API says `CC-BY-4.0`), with no exception in it. 30 of
+  the 2,144 files are `.parkobj` with pictures (1.1 MB); the rest is JSON without pictures. The archive
+  passes all of it on unchanged with a notice (`openrct2/OBJECTS.txt`), as OpenRCT2's releases do. This
+  is an open question for the owner (below).
+- Time on the badge: unpacking 2,144 object files took 277 s in the long slot; the archive has 31 more
+  files and 4.5 MB of texts, so about 5 minutes is an estimate, not a measurement.
+
+**The lists of parks and track designs** are made from the player's own files (which edition, which
+expansions), so they are not shipped. Measured on the badge earlier: RollerCoaster Tycoon Classic 12.5 s
+(parks) and 10 s (track designs); the RollerCoaster Tycoon 2 folder 5 s and 56 s. Both show the bar and
+count as progress. Neither reads objects or sprites (read in the source: `ScenarioRepository.cpp`,
+`TrackDesignRepository.cpp`), so the fault of the object list is not in them.
+
+**`-funsigned-char`** (`char` is unsigned on RISC-V): a second PC build
+(`RCT_PCENG=host/pceng-uc RCT_PC_FLAGS=-funsigned-char tools/host/build.sh openrct2-cli`). `compare.sh`:
+9 pictures equal, the same pack and list sizes. `save-test.sh`: both saves the same sizes and pictures.
+The list of objects: the same. No difference found.
+
 ## State on 2026-12-26, 16:20
 
 - On the badge since 17:33: the debug build with the music fix (app crc32 0xa1aace86) and its `rct.plg`
@@ -649,6 +714,17 @@ the start, which the app does when the park is on the panel.
 
 ## Not verified
 
+- Everything of 2026-12-26's late evening (section "The list of objects, solved for a new player"): the
+  app's unpacking of `rct-openrct2.tgz` from the app repository's folder, the copy of the list, the list
+  made by the badge itself after the fix and its time, the `fresh.txt` test hook, and the pair built
+  from it. All of it ran on the PC only (the engine parts) or was only compiled (the app parts).
+  `host/scripts/NEXT-SLOT.md` is the plan for the badge.
+- What the launcher does with the second asset of the store entry (3.5 MB) and whether it leaves it
+  alone on an update: read nowhere, tried nowhere.
+- The CI job `data` on GitHub itself. Its steps ran here in an `ubuntu:24.04` container and gave the
+  same archive as the local build, byte for byte (sha256 `3c8be41d...37f82`). The first try made a list
+  with the container's own paths in it, because the engine resolves links; the tool now copies to
+  `/sd/rct` and refuses a list whose paths are not the badge's.
 - Play by a person: no ride was built, no guest was in the park (the scenario starts closed), no month
   passed. The longest run had the park on the panel for 580 s.
 - The real USB mouse and the real keys worked for the owner (playtest of 2026-12-26: a path and the start
@@ -672,6 +748,8 @@ the start, which the app does when the park is on the panel.
 ## What is next
 
 1. Release 0.1.0 is prepared locally ("Release 0.1.0, prepared" below); publishing is the owner's.
+   Before it: the badge slot of `host/scripts/NEXT-SLOT.md` (a new player's card, the list made by the
+   badge, a RollerCoaster Tycoon 2 park, the release pair).
 2. Scrolling, what is left: the palette conversion (10.5 ms of every picture, bound by PSRAM traffic; convert
    only the rectangles that the engine drew, or let the PPA do it); the rest of the engine at `-O2` where
    the area allows (the plugin has 202 KB of room; the area can grow, 7.7 MB of PSRAM is free); a strip
@@ -975,9 +1053,46 @@ the start, which the app does when the park is on the panel.
   (seventy small reads all over the file), a WAV file 37 ms. A second low-priority task for opening,
   seeking and effect loads took the empty blocks from 76 to 0. Source: `rct_mixer.c`
   (`rct_mix_feed_slow`), run n1. Badge: yes. Belongs: audio.md.
+- An engine that makes an index of its data files may load each file in full for it (sprites, sounds)
+  when it has a picture, and not in its headless PC tool. OpenRCT2's `objects.idx`: the PC tool
+  `scan-objects` takes 0.3 s; the same job with graphics on reads every object's sprites (200 MB written
+  to the sprite cache, 17 minutes on the badge, then out of memory). Check what the index job loads with
+  the game's "no graphics" flag off, on the PC, before the first start with all the data. Source:
+  NOTES.md "The list of objects, solved"; `patch_engine.py` (`gRctIndexing`). Badge: no (the fault was
+  on the badge; the fix ran on the PC only). Belongs: port-game, the scout's checks of a first start
+  with the whole game on the card.
+- A failed allocation's size names its owner: 13,631,488 = 13 * 2^20 is one buffer that doubles, and the
+  free-memory lines of the log gave its rate (3.7 MB gone at 450 s = the step before, so 4.5 KB an
+  object). That pointed at a list that waits for a "sync" nobody calls, before any debugger ran. A
+  buffer that waits for a flush needs a limit of its own. Source: `rct_store.cpp` (`kListPendingMost`).
+  Badge: no. Belongs: port-game, debugging memory faults from the log.
+- "The breakpoint never hit" proves nothing until the debugger printed "Breakpoint 1 at ...": a batch
+  gdb that sets `break __libc_malloc` before `run` on a dynamic program answers "not defined" and goes
+  on. Read the first lines of the output. Source: this session. Badge: no. Belongs: port-game or
+  tanmatsu, PC debugging notes.
+- Data that an engine needs beside the game's files, and that is free, can come with the app as an
+  asset: one `.tgz` in the store entry, unpacked by the app on first start, with a `version.txt` as the
+  last file so that the app unpacks once and again after a cut. An index of that data can be made in CI
+  by the PC build of the same engine, when its validity check uses paths: make it at the badge's paths
+  (bubblewrap locally; `sudo mkdir /sd/rct` in CI). Zero struct padding and the gzip time for the same
+  bytes each time. Source: `tools/make-openrct2-data.py`, `rct_app.c` (`prepare_files`). Badge: no.
+  Belongs: tanmatsu (app repository assets) and port-game (first start).
+- Test a CI job's steps in the runner's image before the repository exists (`docker run
+  mirror.gcr.io/library/ubuntu:24.04` with the checkout mounted). Here it found that the index held the
+  container's paths: the engine calls `realpath`, so a link at the badge's path is not the badge's path.
+  A made file that must hold certain paths gets a check for them in the tool that makes it. Source:
+  `tools/make-openrct2-data.py` (the count of `/sd/rct/openrct2/object/` in the list). Badge: no.
+  Belongs: tanmatsu, releasing (CI), and port-game, PC-made indexes.
+- The app must not rename or delete an asset that the app repository installed: keep the archive and
+  decide by a version file in the unpacked folder. Source: `rct_app.c`. Badge: no (not checked what the
+  launcher does with a renamed asset). Belongs: tanmatsu, app repository.
 
 ## Open questions for the owner
 
+- OpenRCT2's objects now come with the app (CC BY 4.0 by the repository's licence file). 30 of them
+  hold pictures (the panda DLC, RollerCoaster Tycoon 1's textures and some more, 1.1 MB). OpenRCT2
+  ships them in every release under that licence, and the archive does the same with a notice. Is that
+  what you want?
 - The data on the card is the set for one park (Forest Frontiers, 36.5 MB of 357 MB). The whole `Assets`
   folder takes about 85 minutes over badgelink; by card reader it is a copy of `gamedata/classic/Assets`
   under the names in README.md. Do you want that, and when?

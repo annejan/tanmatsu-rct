@@ -25,7 +25,7 @@ and CC BY 4.0 (the objects, github.com/OpenRCT2/objects).
 
 The list holds the paths of the files as the badge sees them, so it is made
 with the folder at /sd/rct/openrct2: in a bubblewrap sandbox when there is
-`bwrap`, or else (and with --no-sandbox, as in CI) with links in /sd/rct
+`bwrap`, or else (and with --no-sandbox, as in CI) with a copy in /sd/rct
 itself, which this user must be able to make or write.
 """
 import argparse
@@ -129,12 +129,13 @@ def scan(cli, root, work, sandbox):
                "--ro-bind", root, CARD + "/openrct2", "--bind", user, CARD + "/user",
                "--ro-bind", os.path.dirname(cli), os.path.dirname(cli)] + run)
     else:
+        # Real folders, not links: the engine resolves a link, and the list
+        # would hold the paths of this PC.
         os.makedirs(CARD, exist_ok=True)
-        for name, to in (("openrct2", root), ("user", user)):
-            link = os.path.join(CARD, name)
-            if os.path.islink(link):
-                os.unlink(link)
-            os.symlink(to, link)
+        for name, source in (("openrct2", root), ("user", user)):
+            shutil.rmtree(os.path.join(CARD, name), ignore_errors=True)
+            shutil.copytree(source, os.path.join(CARD, name))
+        user = os.path.join(CARD, "user")
     subprocess.run(run, env=env, check=True, stdout=subprocess.DEVNULL)
     path = os.path.join(user, "objects.idx")
     with open(path, "rb") as f:
@@ -143,6 +144,10 @@ def scan(cli, root, work, sandbox):
     files = sum(len([n for n in names if n.endswith((".json", ".parkobj"))]) for _, _, names in os.walk(os.path.join(root, "object")))
     if head[4:8] != b"OIDX" or count != files or int.from_bytes(head[0x0a:0x0c], "little") != 8:
         sys.exit("objects.idx: not a list of the %d objects in en-GB (count %d)" % (files, count))
+    with open(path, "rb") as f:
+        named = f.read().count((CARD + "/openrct2/object/").encode())
+    if named != files:
+        sys.exit("objects.idx: %d of %d paths are the badge's (%s/openrct2/object/...)" % (named, files, CARD))
     # The header has padding that the engine does not set or read (after the
     # language, in the folder's numbers and after the count): zero, so that
     # the same files give the same archive.

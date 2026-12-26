@@ -12,7 +12,7 @@
     "64x64": "icon64.png"
   },
   "author": "Chris Sawyer - OpenRCT2 developers - Tanmatsu port by Anne Jan Brouwer",
-  "license_type": "GPL-3.0-only AND GPL-3.0-or-later AND GPL-2.0-or-later AND MIT AND Zlib AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND ISC AND (Unlicense OR CC0-1.0)",
+  "license_type": "GPL-3.0-only AND GPL-3.0-or-later AND GPL-2.0-or-later AND MIT AND Zlib AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND ISC AND (Unlicense OR CC0-1.0) AND CC-BY-4.0",
   "license_file": "LICENSE",
   "application": [
     {
@@ -28,6 +28,10 @@
         {
           "source_file": "rct.plg",
           "target_file": "rct.plg"
+        },
+        {
+          "source_file": "rct-openrct2.tgz",
+          "target_file": "rct-openrct2.tgz"
         }
       ]
     }

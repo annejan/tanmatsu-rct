@@ -8,9 +8,10 @@ Status of 0.1.0, measured on the badge with the scenarios Forest Frontiers and B
 RollerCoaster Tycoon Classic:
 
 - A park loads in 20 to 30 seconds and runs at the game's full speed of 40 updates a second, with 36
-  pictures a second in a quiet park while the view stands still. The first start with new game files
-  takes longer, once: the lists of parks and track designs are made (a bar shows it), and the first
-  start of each park writes its sprites to a cache (minutes).
+  pictures a second in a quiet park while the view stands still. The first start takes longer, once,
+  and a bar shows it: OpenRCT2's own data is unpacked (about 5 minutes), then the lists of parks and
+  track designs are made (under a minute). The first start of each park writes its sprites to a cache
+  (minutes).
 - While the view scrolls: 23 to 31 pictures a second in Forest Frontiers; 10 to 14 across the rides of
   Bumbly Beach with 250 guests and four rides with music.
 - The two toolbars have a plain background. In the original they are see-through, and the game then
@@ -35,15 +36,15 @@ RollerCoaster Tycoon Classic:
 ## Game data
 
 This repository and the app do not include game data. You need your own copy of RollerCoaster Tycoon 2
-(with or without its expansion packs) or RollerCoaster Tycoon Classic, and the data folder of OpenRCT2
-0.3.5.1. All of it goes in the folder `rct` on the SD card:
+(with or without its expansion packs) or RollerCoaster Tycoon Classic. Its files go in the folder `rct`
+on the SD card; you copy nothing else:
 
 ```
 /sd/rct/Data/g1.dat              the game's sprites
 /sd/rct/Data/css*.dat, *.ogg     the game's sound: optional, the game is silent without it
 /sd/rct/ObjData/                 the game's objects (*.DAT, or *.pob of RollerCoaster Tycoon Classic)
 /sd/rct/Scenarios/               the parks (*.SC6, or *.sea of RollerCoaster Tycoon Classic)
-/sd/rct/openrct2/                the folder "data" of OpenRCT2 0.3.5.1: g2.dat, language/, object/
+/sd/rct/openrct2/                made by the app: OpenRCT2's own data (g2.dat, language/, object/)
 /sd/rct/start.txt                optional: the park to open when no park was open before, one path
 /sd/rct/data.txt                 optional: the name of a folder in /sd/rct with a second edition's files
 /sd/rct/seethrough.txt           optional: "y" for the original's see-through toolbars (slower scrolling)
@@ -65,9 +66,16 @@ This repository and the app do not include game data. You need your own copy of 
   over an hour over USB. For sound, copy the
   110 `.ogg` files to `Data` (50 MB; the 66 that are not named `css…` are the effects, 1 MB). This is
   the edition that was tested.
-- **OpenRCT2's data folder**: take the folder `data` from the
-  [release v0.3.5.1 of OpenRCT2](https://github.com/OpenRCT2/OpenRCT2/releases/tag/v0.3.5.1) for any
-  system and copy its content to `/sd/rct/openrct2`.
+- **OpenRCT2's own data comes with the app.** The engine needs the folder `data` of OpenRCT2 0.3.5.1
+  too: its sprites (`g2.dat`), its texts and 2,144 descriptions of the game's objects. They come as one
+  file, `rct-openrct2.tgz` (3.5 MB), which the app repository installs with the app; the app unpacks it
+  to `/sd/rct/openrct2` at its first start, which takes about 5 minutes (2,175 small files), with a
+  bar. It has no file of the game in it: OpenRCT2's data is free (GPL-3.0, and CC BY 4.0 for the
+  objects; `openrct2/OBJECTS.txt` on the card names the sources). The archive also has a list of the
+  objects, made on a PC with the same engine; without it the engine makes that list itself, which
+  takes minutes on the badge. For a build from source, take `rct-openrct2.tgz` from the
+  [releases](https://github.com/annejan/tanmatsu-rct/releases) or make it with
+  `tools/make-openrct2-data.py`, and copy it to `/sd/rct`.
 
 The app opens the park that was open the last time. The first time it shows the game's title screen:
 choose "Start New Game" for the list of parks, or "Continue Saved Game" for a save. A park that does not
@@ -122,11 +130,15 @@ in `/sd/apps/com.annejan.rct/rct.plg`; that one is tried first and skipped when 
 
 The debug build writes a log (`/sd/rct/rct-log.txt`), a crash record and a profile of the last minute
 (`rct-profile.bin`), and runs test scripts (`/sd/rct/script.txt`, see
-`components/openrct2/port/app/rct_script.c`). `make build DEVICE=tanmatsu RELEASE=1` leaves those out and
+`components/openrct2/port/app/rct_script.c`). With a file `/sd/rct/fresh.txt` it gives OpenRCT2's data,
+the lists and the sprite cache another name (`*.was1`) at its next start, so that the start after it is
+a new player's; nothing is deleted. `make build DEVICE=tanmatsu RELEASE=1` leaves those out and
 builds in `build/tanmatsu-release`.
 
 The PC build of the same patched engine, for tests and measurements: `tools/host/build.sh`;
 `tools/host/compare.sh` and `tools/host/scroll-check.sh` compare its pictures with upstream's.
+`tools/make-openrct2-data.py` uses it to make `rct-openrct2.tgz`, and `tools/host/test-unpack.sh` runs
+the app's unpacker over that archive.
 
 ## How it works
 

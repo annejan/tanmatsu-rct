@@ -94,14 +94,27 @@ licence. All of them allow this combination.
 Files on the SD card
 --------------------
 
-The app reads files that are not in it and not in this repository. Each
-player puts them on the card (README.md).
+The app reads files that are not in it and not in this repository
+(README.md).
 
 - The data of RollerCoaster Tycoon 2 or RollerCoaster Tycoon Classic
   (g1.dat, the objects, the parks) belongs to its owners. Nobody may pass it
   on. Each player takes it from an own copy of the game.
-- OpenRCT2's own data folder (g2.dat, the texts, its objects) comes from
-  OpenRCT2's release v0.3.5.1. This project does not pass it on.
+- OpenRCT2's own data comes with the app as one archive, rct-openrct2.tgz
+  (tools/make-openrct2-data.py makes it from OpenRCT2's release v0.3.5.1;
+  it is not in this repository). No file of the original game is in it. The
+  archive has these notices in it too (openrct2/OBJECTS.txt, licence.txt,
+  contributors.md):
+  - g2.dat and the texts (language/) are part of OpenRCT2, copyright (c)
+    2014-2021 the OpenRCT2 developers, GNU General Public License,
+    version 3.
+  - The objects (object/) are the official objects for OpenRCT2, version
+    1.0.21 (https://github.com/OpenRCT2/objects), unchanged, by the
+    OpenRCT2 developers and contributors, under the Creative Commons
+    Attribution 4.0 International licence
+    (https://creativecommons.org/licenses/by/4.0/).
+  - objects.idx is a list of those objects, made with this port's build of
+    OpenRCT2.
 
 RollerCoaster Tycoon is a trademark of Atari Interactive, Inc. This port is
 not made, endorsed or supported by Atari, Chris Sawyer or the OpenRCT2

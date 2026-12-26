@@ -20,6 +20,8 @@ The first release.
 - The badge's keyboard and a USB mouse.
 - Parks are saved in `/rct/user/save` on the SD card.
 - A second edition of the game can be in a folder of its own on the card (`data.txt`).
+- OpenRCT2's own data (its sprites, texts and objects) comes with the app as `rct-openrct2.tgz`, with
+  a list of the objects made on a PC: the player copies only the original game's files.
 - The first screen names the game files that are missing and where they come from.
 
 Known limits:
@@ -30,5 +32,5 @@ Known limits:
 - RollerCoaster Tycoon 2's own files were checked on a PC, not on the badge.
 - A busy park scrolls at 10 to 14 pictures a second across its rides.
 - An autosave pauses the game for 3 seconds.
-- The first start with new game files makes the lists of parks and track designs, and the first start
-  of a park writes its sprites to a cache: minutes, once.
+- The first start unpacks OpenRCT2's data (about 5 minutes) and makes the lists of parks and track
+  designs (under a minute), and the first start of a park writes its sprites to a cache: minutes, once.
