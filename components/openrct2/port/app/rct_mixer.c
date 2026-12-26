@@ -889,7 +889,10 @@ static uint32_t stream_decode(stream_t* s, int16_t* out, uint32_t frames) {
     return got;
 }
 
-static bool stream_feed(stream_t* s) {
+// One step for a music file. Opening a file and going to another place in it
+// can take long on the card, and the other files' rings empty meanwhile: with
+// `slow` false such a step is left for later and *waits is set.
+static bool stream_feed(stream_t* s, bool slow, bool* waits) {
     rct_mix_lock();
     const bool     closing = s->closing;
     const uint32_t epoch   = s->seek_epoch;
@@ -903,8 +906,18 @@ static bool stream_feed(stream_t* s) {
         return false;
     }
     bool work = false;
+    if (!slow && (!s->opened || epoch != s->fed_epoch)) {
+        *waits = true;
+        return false;
+    }
     if (!s->opened) {
-        if (!stream_open(s)) {
+        const int64_t t0     = rct_host_time_us();
+        const bool    opened = stream_open(s);
+        const unsigned us    = (unsigned)(rct_host_time_us() - t0);
+        if (us > stats.open_longest_us) {
+            stats.open_longest_us = us;
+        }
+        if (!opened) {
             say("Sound: %s is missing or not a sound file%s", s->path, "");
             rct_mix_lock();
             if (missing_count < sizeof(missing) / sizeof(missing[0])) {
@@ -921,7 +934,12 @@ static bool stream_feed(stream_t* s) {
         if (s->total_frames != 0 && frame >= s->total_frames) {
             frame = 0;
         }
+        const int64_t t0 = rct_host_time_us();
         stream_seek(s, (uint32_t)frame);
+        const unsigned us = (unsigned)(rct_host_time_us() - t0);
+        if (us > stats.seek_longest_us) {
+            stats.seek_longest_us = us;
+        }
         rct_mix_lock();
         s->wr = s->rd = 0;
         s->frac       = 0;
@@ -967,18 +985,36 @@ static void step_done(int64_t t0) {
     }
 }
 
+// The files that play are filled first. Only when their rings are full does
+// one file get its slow step (opened, or moved to another place): the rings
+// hold 0.7 s, and such a step took longer than that with nothing in stock.
 static bool streams_feed(void) {
-    bool work = false;
+    bool work = false, waits = false;
     for (int i = 0; i < STREAMS; i++) {
         if (streams[i].used) {
             const int64_t t0 = rct_host_time_us();
-            if (stream_feed(&streams[i])) {
+            if (stream_feed(&streams[i], false, &waits)) {
                 step_done(t0);
                 work = true;
             }
         }
     }
-    return work;
+    if (work || !waits) {
+        return work;
+    }
+    static int next;
+    for (int n = 0; n < STREAMS; n++) {
+        stream_t* s = &streams[(next + n) % STREAMS];
+        if (s->used) {
+            const int64_t t0 = rct_host_time_us();
+            if (stream_feed(s, true, &waits)) {
+                step_done(t0);
+                next = (next + n + 1) % STREAMS;
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 // Makes room for `bytes` more: effects that nothing plays go, the one that
@@ -1179,6 +1215,6 @@ void rct_mix_stats(rct_mix_stats_t* out) {
     *out              = stats;
     stats.peak        = 0;
     stats.lowest_fill = 0xffffffffu;
-    stats.mix_us = stats.feed_us = stats.feed_longest_us = 0;
+    stats.mix_us = stats.feed_us = stats.feed_longest_us = stats.open_longest_us = stats.seek_longest_us = 0;
     rct_mix_unlock();
 }

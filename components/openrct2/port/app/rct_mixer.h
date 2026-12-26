@@ -51,6 +51,8 @@ typedef struct {
     unsigned mix_us;            // time in rct_mix_render() since the last call
     unsigned feed_us;           // time in rct_mix_feed() with work, since the last call
     unsigned feed_longest_us;   // the longest step of the reader since the last call: one file opened, one effect loaded
+    unsigned open_longest_us;   // the longest opening of a music file since the last call
+    unsigned seek_longest_us;   // the longest move to another place in a music file since the last call
 } rct_mix_stats_t;
 void rct_mix_stats(rct_mix_stats_t* out);
 

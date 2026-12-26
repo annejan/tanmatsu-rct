@@ -952,6 +952,48 @@ std::vector<uint8_t> DecryptSea(const fs::path& path)
             auto ms = std::make_unique<MemoryStream>();
 """, 1),
     ],
+    # --- A pixel's colour table is read in place ---
+    # Upstream reads the table through a function in another file: a call for
+    # every pixel that is drawn (a fifth of the samples of a scroll through a
+    # busy park, in the profile of 2026-12-26). The same check, in the header.
+    "src/openrct2/drawing/Drawing.h": [
+        ("""    uint8_t operator[](size_t index) const;
+    uint8_t Blend(uint8_t src, uint8_t dst) const;
+""", """    uint8_t operator[](size_t index) const
+    {
+        return index < _dataLength ? _data[index] : 0;
+    }
+    uint8_t Blend(uint8_t src, uint8_t dst) const
+    {
+        // src = 0 would be transparent so there is no blend palette for that, hence (src - 1)
+        return (*this)[static_cast<size_t>((src - 1) * 256) + dst];
+    }
+""", 1),
+    ],
+    "src/openrct2/drawing/Drawing.cpp": [
+        ("""uint8_t PaletteMap::operator[](size_t index) const
+{
+    assert(index < _dataLength);
+
+    // Provide safety in release builds
+    if (index >= _dataLength)
+    {
+        return 0;
+    }
+
+    return _data[index];
+}
+
+uint8_t PaletteMap::Blend(uint8_t src, uint8_t dst) const
+{
+    // src = 0 would be transparent so there is no blend palette for that, hence (src - 1)
+    assert(src != 0 && (src - 1) < _numMaps);
+    assert(dst < _mapLength);
+    auto idx = ((src - 1) * 256) + dst;
+    return (*this)[idx];
+}
+""", "", 1),
+    ],
     "src/openrct2/paint/Paint.cpp": [
         # The rows of tiles below a rectangle follow the park's highest thing
         # (paint/rct_paint_bound.h), not the highest that any map can hold.

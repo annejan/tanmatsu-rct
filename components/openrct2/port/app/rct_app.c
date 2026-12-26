@@ -294,11 +294,15 @@ static void heartbeat_task(void* arg) {
         rct_mix_stats(&m);
         ESP_LOGI(TAG,
                  "alive: sound: peak %d of 32767 (%u cut off), channels %u, music files %u (opened %u, used again %u; lowest ring %d of %u frames, %u empty "
-                 "blocks), effects played %u, loaded %u, waited %u, kept %u bytes, refused %u (%u files); ms a second: mixing %.1f, "
-                 "reading %.1f (longest step %u ms); reader's stack left %u",
+                 "blocks), effects played %u, loaded %u, waited %u, kept %u bytes, refused %u (%u files)",
                  m.peak, m.clipped, m.channels, m.streams, m.streams_opened, m.streams_reused, m.lowest_fill == 0xffffffffu ? -1 : (int)m.lowest_fill, m.ring_frames,
-                 m.underruns, m.effects_played, m.effects_loaded, m.effects_late, m.cache_bytes, m.refused, m.refused_files,
-                 (double)(m.mix_us / 1e3f / seconds), (double)(m.feed_us / 1e3f / seconds), m.feed_longest_us / 1000,
+                 m.underruns, m.effects_played, m.effects_loaded, m.effects_late, m.cache_bytes, m.refused, m.refused_files);
+        // Two lines: the log on the card cuts a long one short.
+        ESP_LOGI(TAG,
+                 "alive: sound's reader: ms a second: mixing %.1f, reading %.1f; longest step %u ms, opening a music file %u ms, moving in one %u "
+                 "ms; stack left %u",
+                 (double)(m.mix_us / 1e3f / seconds), (double)(m.feed_us / 1e3f / seconds), m.feed_longest_us / 1000, m.open_longest_us / 1000,
+                 m.seek_longest_us / 1000,
                  rct_audio_stack_left());
         tpk_sdlog_sync();
     }
