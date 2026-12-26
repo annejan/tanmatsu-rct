@@ -256,13 +256,9 @@ static int pclose(FILE*)
     {
         if (header.encoding == CHUNK_ENCODING_RLECOMPRESSED)
         {
-            // The first step's result once, and from it the size of the second.
-            size_t immCapacity = RleSize(src8, header.length) + 16;
-            auto imm = std::unique_ptr<uint8_t, decltype(&std::free)>(allocate(immCapacity), &std::free);
-            size_t immLength = DecodeChunkRLE(imm.get(), immCapacity, src, header.length);
-            size_t capacity = RepeatSize(imm.get(), immLength) + 16;
+            size_t capacity = RleRepeatSize(src8, header.length) + 16;
             buffer = allocate(capacity);
-            length = DecodeChunkRepeat(buffer, capacity, imm.get(), immLength);
+            length = DecodeChunkRLERepeat(buffer, capacity, src, header.length);
         }
         else
         {
@@ -309,22 +305,61 @@ void SawyerChunkReader::ReadChunk(void* dst, size_t length)
     }
     auto chunk = ReadChunk();
 """, 1),
-        ("""        static_cast<uint8_t*>(AllocateLargeTempBuffer()), &FreeLargeTempBuffer);
-    auto immLength = DecodeChunkRLE(immBuffer.get(), MAX_UNCOMPRESSED_CHUNK_SIZE, src, srcLength);
-""", """        static_cast<uint8_t*>(std::malloc(immCapacity)), &FreeLargeTempBuffer);
-    if (immBuffer == nullptr)
-    {
-        throw std::runtime_error("Unable to allocate large temporary buffer.");
-    }
-    auto immLength = DecodeChunkRLE(immBuffer.get(), immCapacity, src, srcLength);
-""", 1),
+        # The two steps of this encoding in one pass: upstream writes the
+        # first step's result to a buffer (2.56 MB for a park's map), and
+        # a park that is opened from inside a running game found no block
+        # of that size.
         ("""    auto immBuffer = std::unique_ptr<uint8_t, decltype(&FreeLargeTempBuffer)>(
-""", """    size_t immCapacity = std::min(MAX_UNCOMPRESSED_CHUNK_SIZE, RleSize(static_cast<const uint8_t*>(src), srcLength) + 16);
-    auto immBuffer = std::unique_ptr<uint8_t, decltype(&FreeLargeTempBuffer)>(
+        static_cast<uint8_t*>(AllocateLargeTempBuffer()), &FreeLargeTempBuffer);
+    auto immLength = DecodeChunkRLE(immBuffer.get(), MAX_UNCOMPRESSED_CHUNK_SIZE, src, srcLength);
+    auto size = DecodeChunkRepeat(dst, dstCapacity, immBuffer.get(), immLength);
+    return size;
+""", """    auto dst8 = static_cast<uint8_t*>(dst);
+    auto dstEnd = dst8 + dstCapacity;
+    RleBytes in(static_cast<const uint8_t*>(src), srcLength);
+    uint8_t code;
+    while (in.Next(code))
+    {
+        if (code == 0xFF)
+        {
+            uint8_t value;
+            if (!in.Next(value))
+            {
+                throw SawyerChunkException(EXCEPTION_MSG_CORRUPT_RLE);
+            }
+            if (dst8 >= dstEnd)
+            {
+                throw SawyerChunkException(EXCEPTION_MSG_DESTINATION_TOO_SMALL);
+            }
+            *dst8++ = value;
+        }
+        else
+        {
+            // As DecodeChunkRepeat().
+            size_t count = (code & 7) + 1;
+            const uint8_t* copySrc = dst8 + static_cast<int32_t>(code >> 3) - 32;
+            if (dst8 + count >= dstEnd || copySrc + count >= dstEnd)
+            {
+                throw SawyerChunkException(EXCEPTION_MSG_DESTINATION_TOO_SMALL);
+            }
+            if (copySrc < dst)
+            {
+                throw SawyerChunkException(EXCEPTION_MSG_CORRUPT_RLE);
+            }
+            if ((copySrc < (dst8 + count) && copySrc >= dst8)
+                || ((copySrc + count) <= (dst8 + count) && (copySrc + count) > dst8))
+            {
+                throw SawyerChunkException(EXCEPTION_MSG_CORRUPT_RLE);
+            }
+            std::memcpy(dst8, copySrc, count);
+            dst8 += count;
+        }
+    }
+    return reinterpret_cast<uintptr_t>(dst8) - reinterpret_cast<uintptr_t>(dst);
 """, 1),
         ("constexpr size_t MAX_UNCOMPRESSED_CHUNK_SIZE = 16 * 1024 * 1024;\n", """constexpr size_t MAX_UNCOMPRESSED_CHUNK_SIZE = 16 * 1024 * 1024;
 
-// The size that DecodeChunkRLE() and DecodeChunkRepeat() will write.
+// The size that DecodeChunkRLE() will write.
 static size_t RleSize(const uint8_t* src, size_t srcLength)
 {
     size_t size = 0;
@@ -345,19 +380,77 @@ static size_t RleSize(const uint8_t* src, size_t srcLength)
     return size;
 }
 
-static size_t RepeatSize(const uint8_t* src, size_t srcLength)
+constexpr const char* EXCEPTION_MSG_CORRUPT_RLE_STEP = "Corrupt RLE compression data.";
+
+// The bytes that DecodeChunkRLE() would write, one at a time.
+class RleBytes
+{
+public:
+    RleBytes(const uint8_t* src, size_t length)
+        : _src(src)
+        , _length(length)
+    {
+    }
+
+    bool Next(uint8_t& out)
+    {
+        if (_run == 0)
+        {
+            if (_at >= _length)
+            {
+                return false;
+            }
+            const uint8_t code = _src[_at++];
+            if (code & 128)
+            {
+                if (_at >= _length)
+                {
+                    throw SawyerChunkException(EXCEPTION_MSG_CORRUPT_RLE_STEP);
+                }
+                _run = 257 - code;
+                _fill = true;
+                _value = _src[_at++];
+            }
+            else
+            {
+                if (_at >= _length || _at + code + 1 > _length)
+                {
+                    throw SawyerChunkException(EXCEPTION_MSG_CORRUPT_RLE_STEP);
+                }
+                _run = static_cast<size_t>(code) + 1;
+                _fill = false;
+            }
+        }
+        _run--;
+        out = _fill ? _value : _src[_at++];
+        return true;
+    }
+
+private:
+    const uint8_t* _src;
+    size_t _length;
+    size_t _at = 0;
+    size_t _run = 0;
+    bool _fill = false;
+    uint8_t _value = 0;
+};
+
+// The size that DecodeChunkRLERepeat() will write.
+static size_t RleRepeatSize(const uint8_t* src, size_t srcLength)
 {
     size_t size = 0;
-    for (size_t i = 0; i < srcLength; i++)
+    RleBytes in(src, srcLength);
+    uint8_t code;
+    while (in.Next(code))
     {
-        if (src[i] == 0xFF)
+        if (code == 0xFF)
         {
-            i++;
+            in.Next(code);
             size++;
         }
         else
         {
-            size += (src[i] & 7) + 1;
+            size += (code & 7) + 1;
         }
     }
     return size;
