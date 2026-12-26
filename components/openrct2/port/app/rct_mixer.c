@@ -102,9 +102,12 @@ typedef struct {
 // behind. Over when every file has half a ring again.
 static bool          any_low, all_high;
 static volatile bool hungry;
+// The game asked for a music file and every place was taken, with one or
+// more only waiting for the reader to close them: the reader must hurry.
+static volatile bool place_wanted;
 
 bool rct_mix_hungry(void) {
-    return hungry;
+    return hungry || place_wanted;
 }
 
 static channel_t channels[CHANNELS];
@@ -437,7 +440,11 @@ uint32_t rct_host_snd_file(const char* path, int loop) {
             oldest->parked  = 0;
             oldest->closing = 1;
         }
+        for (int i = 0; i < STREAMS; i++) {
+            place_wanted = place_wanted || (streams[i].used && streams[i].closing);
+        }
         stats.refused++;
+        stats.refused_files++;
     }
     channel_t* c = s != NULL ? channel_new() : NULL;
     if (c != NULL) {
@@ -772,6 +779,7 @@ static void stream_close(stream_t* s) {
     free(s->ring);
     rct_mix_lock();
     memset(s, 0, sizeof(*s));
+    place_wanted = false;
     rct_mix_unlock();
 }
 

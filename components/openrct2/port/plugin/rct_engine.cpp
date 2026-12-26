@@ -146,8 +146,11 @@ namespace
         if (!park.empty())
         {
             remove(RCT_DIR "/user/next.txt");
-            rct_host_log("The park that was chosen in the game (user/next.txt):");
-            return park;
+            if (fileExists(park))
+            {
+                rct_host_log("The park that was chosen in the game (user/next.txt):");
+                return park;
+            }
         }
         park = firstLine(RCT_DIR "/user/last.txt");
         if (!park.empty())
@@ -451,6 +454,9 @@ extern "C" void rct_engine_commands(void)
 // Game" does not ask.
 void RctSwitchPark(const char* path)
 {
+    // A file that is not there: the game says so itself, in the park that is open.
+    if (!fileExists(path))
+        return;
     if (gScreenFlags == SCREEN_FLAGS_PLAYING)
     {
         rct_host_log("An autosave of the park that is left");

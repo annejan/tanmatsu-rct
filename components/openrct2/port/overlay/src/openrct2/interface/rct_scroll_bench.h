@@ -134,6 +134,14 @@ static void RctScrollBench(rct_viewport& viewport, rct_drawpixelinfo& dpi)
         std::printf("sprite cache: the head went around a sprite of the other thread %u times\n", rct_store_pin_skips());
         return;
     }
+    // RCT_VIEW "x,y": the steps start at this place of the view (the "view"
+    // of the badge's status line), to measure a busy part of a park.
+    if (const char* at = getenv("RCT_VIEW"))
+    {
+        int vx = 0, vy = 0;
+        if (sscanf(at, "%d,%d", &vx, &vy) == 2)
+            viewport.viewPos = { vx, vy };
+    }
     const int w = dpi.width, h = dpi.height;
     auto engine = std::make_unique<OpenRCT2::Drawing::X8DrawingEngine>(OpenRCT2::GetContext()->GetUiContext());
     dpi.DrawingEngine = engine.get();

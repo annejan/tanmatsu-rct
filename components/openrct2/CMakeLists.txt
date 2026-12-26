@@ -99,7 +99,10 @@ target_compile_options(rct_engine PRIVATE -w -Os -msave-restore
 file(GLOB rct_hot_srcs ${ENG}/src/openrct2/paint/*.cpp ${ENG}/src/openrct2/paint/tile_element/*.cpp
     ${ENG}/src/openrct2/paint/sprite/*.cpp ${ENG}/src/openrct2/drawing/*.cpp ${ENG}/src/openrct2/world/Map.cpp
     ${ENG}/src/openrct2/world/TileElement*.cpp ${ENG}/src/openrct2/world/Entity*.cpp ${ENG}/src/openrct2/world/Sprite.cpp
-    ${ENG}/src/openrct2/world/Location.cpp ${ENG}/src/openrct2/interface/Viewport.cpp)
+    ${ENG}/src/openrct2/world/Location.cpp ${ENG}/src/openrct2/interface/Viewport.cpp
+    ${ENG}/src/openrct2/ride/TrackPaint.cpp ${ENG}/src/openrct2/ride/VehiclePaint.cpp
+    ${ENG}/src/openrct2/ride/gentle/*.cpp ${ENG}/src/openrct2/ride/thrill/*.cpp ${ENG}/src/openrct2/ride/shops/*.cpp
+    ${ENG}/src/openrct2/ride/transport/*.cpp ${ENG}/src/openrct2/ride/water/*.cpp)
 set_source_files_properties(${rct_hot_srcs} PROPERTIES COMPILE_OPTIONS "-O2;-mno-save-restore")
 
 add_library(rct_plugin_head OBJECT EXCLUDE_FROM_ALL plugin/plugin_head.c)

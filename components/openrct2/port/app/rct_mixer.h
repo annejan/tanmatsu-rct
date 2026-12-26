@@ -44,7 +44,8 @@ typedef struct {
     unsigned underruns;         // blocks in which a music file had no data, since the start
     unsigned lowest_fill;       // the lowest fill of a music ring in frames since the last call (0xffffffff: no music played)
     unsigned ring_frames;       // the size of a music ring
-    unsigned refused;           // sounds that found no free channel, since the start
+    unsigned refused;           // sounds that found no free channel or no place for a file, since the start
+    unsigned refused_files;     // of those: a music file with no place
     int      peak;              // the highest sample since the last call, 0 to 32767
     unsigned clipped;           // samples that were cut off, since the start
     unsigned mix_us;            // time in rct_mix_render() since the last call

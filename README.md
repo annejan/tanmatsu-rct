@@ -18,9 +18,9 @@ RollerCoaster Tycoon Classic:
 - A person played it with the keyboard and a USB mouse: built a path and the start of a ride, and left
   cleanly. Test scripts placed a path, saved a park and loaded it again, and ran Bumbly Beach for 28
   minutes with scrolling and music without a fault.
-- The app opens one park, the one that `start.txt` names. The game's own "New Game" and "Load Game"
-  windows open, but a second park does not fit in the memory beside the first: the load fails and the
-  game shows its title screen. Leave with the power button and name the park in `start.txt`.
+- One park is in memory at a time. When you choose another park ("New Game", "Load Game", from a park
+  or from the title screen), the app saves the park you leave as an autosave, starts again and opens
+  your choice: that takes about 25 seconds.
 - Not tested: a park larger than Bumbly Beach on the badge, the game's full data set on the card,
   RollerCoaster Tycoon 2's own files (the tests used RollerCoaster Tycoon Classic).
 - A larger park may not fit: Bumbly Beach leaves 6.5 MB of memory free, a save needs 5 MB of it, and the
@@ -38,7 +38,7 @@ This repository and the app do not include game data. You need your own copy of 
 /sd/rct/ObjData/                 the game's objects (*.DAT, or *.pob of RollerCoaster Tycoon Classic)
 /sd/rct/Scenarios/               the parks (*.SC6, or *.sea of RollerCoaster Tycoon Classic)
 /sd/rct/openrct2/                the folder "data" of OpenRCT2 0.3.5.1: g2.dat, language/, object/
-/sd/rct/start.txt                optional: the park to open, one path, like /sd/rct/Scenarios/name.SC6
+/sd/rct/start.txt                optional: the park to open when no park was open before, one path
 /sd/rct/user/                    made by the app: your saved parks, the settings, the sprite cache
 ```
 
@@ -54,9 +54,12 @@ This repository and the app do not include game data. You need your own copy of 
   [release v0.3.5.1 of OpenRCT2](https://github.com/OpenRCT2/OpenRCT2/releases/tag/v0.3.5.1) for any
   system and copy its content to `/sd/rct/openrct2`.
 
-The app opens the park that `start.txt` names. Without that file it opens the first park it finds in
-`Scenarios`: so with one park in that folder you need no `start.txt`. To go on with a saved park, write
-its path in `start.txt` (`/sd/rct/user/save/<name>.sv6`).
+The app opens the park that was open the last time. The first time it shows the game's title screen:
+choose "Start New Game" for the list of parks, or "Continue Saved Game" for a save. A park that does not
+load is not tried again: the app shows the title screen the next time.
+
+`start.txt` is optional. It names the park to open when no park was open before, like
+`/sd/rct/Scenarios/name.SC6` or `/sd/rct/user/save/<name>.sv6`.
 
 **One park or everything.** The whole of RollerCoaster Tycoon Classic is 357 MB in 2,708 files. One park
 needs a tenth of that. `tools/make-data.py` packs the files that one park needs into archives of 12 MB
