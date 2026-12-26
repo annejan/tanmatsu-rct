@@ -170,6 +170,12 @@ the built-in keyboard and a USB mouse in the park, and the exit to the launcher 
 detail on scrolling, on building or on the size of the text: those stay open, as does which key or button
 they left with.
 
+Asked about scrolling, building and the text, the owner said: "it was .. bwarable .. but probably
+something we want to speed up a bit if possible. . I could build a path and the start of a ride .. text is
+native resolution ..  readable at playing distance". So for a person: building a path and the start of a
+ride works; the text can be read at 800x480 without scaling; scrolling is bearable and is to be made
+faster. That is the next work, by the owner's word.
+
 After that the broker installed the pair of `07d4c40` (the heading fix below): the app in AppFS with crc32
 0x1f06b114, and `rct.plg` of 5,256,768 bytes on the card at 01:23 badge time. That pair has not been
 started yet, so the new heading was not seen on the panel.
@@ -187,9 +193,9 @@ have yet.
 
 - Play by a person: no ride was built, no guest was in the park (the scenario starts closed), no month
   passed. The longest run had the park on the panel for 580 s.
-- The real USB mouse and the real keys worked for the owner (playtest of 2026-12-26, no detail). Not
-  known: the pointer's speed and feel, whether scrolling and building were tried, whether the text can be
-  read, and whether the exit was by the power button.
+- The real USB mouse and the real keys worked for the owner (playtest of 2026-12-26: a path and the start
+  of a ride built, text readable, scrolling "bearable"). Not known: the pointer's speed and feel, a ride
+  finished and opened, and whether the exit was by the power button.
 - A saved park is read by upstream's PC build with the same picture (`tools/host/save-test.sh`, Forest
   Frontiers and Megaworld Park, PC only). The original game did not read one.
 - A park with guests and rides in it: the update time (1.1 ms now) and the entity memory will be higher.
