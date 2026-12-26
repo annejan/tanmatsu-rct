@@ -452,6 +452,11 @@ extern "C" void rct_engine_commands(void)
 // memory of a fresh start and not beside another park, so the app starts
 // again with it. The park on the panel is saved first, as an autosave: "New
 // Game" does not ask.
+// The toolbars have a plain background (patch_engine.py, TopToolbar.cpp):
+// the view under a see-through toolbar is painted again at every step of
+// a scroll. seethrough.txt on the card gives upstream's look back.
+bool gRctOpaqueToolbars = true;
+
 void RctSwitchPark(const char* path)
 {
     // A file that is not there: the game says so itself, in the park that is open.
@@ -486,6 +491,7 @@ extern "C" int rct_engine_main(void)
         rct_store_init(pack.c_str(), 2 * 1024 * 1024);
 
         const std::string park = startPark();
+        gRctOpaqueToolbars = !fileExists(RCT_DIR "/seethrough.txt");
 #ifndef RCT_RELEASE
         // A test of a park that does not fit: hog.txt holds the megabytes to
         // take away before the load (0 for none; a file on the card cannot

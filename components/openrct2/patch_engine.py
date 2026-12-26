@@ -822,13 +822,114 @@ size_t sawyercoding_decode_sv4(const uint8_t* src, uint8_t* dst, size_t length, 
     # --- A paint struct needs a sprite's size, not its pixels: no read from
     # the card for a sprite that is not drawn, and the painter's first half
     # does not touch the sprite cache ---
+    "src/openrct2/world/Sprite.cpp": [
+        # paint/rct_paint_bound.h: an entity above the park's highest thing.
+        ("""    sprite->SetLocation(spritePos);
+}
+""", """    sprite->SetLocation(spritePos);
+    RctPaintBoundEntity(spritePos.z);
+}
+""", 1),
+        ('#include "Sprite.h"\n', '#include "Sprite.h"\n\n#include "../paint/rct_paint_bound.h"\n', 1),
+    ],
+    "src/openrct2/actions/GameAction.cpp": [
+        # paint/rct_paint_bound.h: an action may change the map's heights.
+        ("""    GameActions::Result::Ptr Execute(const GameAction* action)
+    {
+        return ExecuteInternal(action, true);
+""", """    GameActions::Result::Ptr Execute(const GameAction* action)
+    {
+        RctPaintBoundStale();
+        return ExecuteInternal(action, true);
+""", 1),
+        ("""    GameActions::Result::Ptr ExecuteNested(const GameAction* action)
+    {
+""", """    GameActions::Result::Ptr ExecuteNested(const GameAction* action)
+    {
+        RctPaintBoundStale();
+""", 1),
+        ('#include "GameAction.h"\n', '#include "GameAction.h"\n\n#include "../paint/rct_paint_bound.h"\n', 1),
+    ],
+    "src/openrct2/Game.cpp": [
+        ("""void game_load_init()
+{
+""", """void game_load_init()
+{
+    RctPaintBoundStale();
+""", 1),
+        ('#include "Game.h"\n', '#include "Game.h"\n\n#include "paint/rct_paint_bound.h"\n', 1),
+    ],
+    # --- The two toolbars are not see-through ---
+    # A see-through window makes the view under it be painted again at every
+    # step of a scroll (viewport_shift_pixels): two strips of 800 pixels, 3.6
+    # to 5.4 million host instructions a step against 0.4 for the strip that
+    # the scroll uncovers. With a plain background the view under the
+    # toolbars is never painted. seethrough.txt on the card gives upstream's
+    # look back (port/plugin/rct_engine.cpp).
+    "src/openrct2-ui/windows/TopToolbar.cpp": [
+        ("""        WF_STICK_TO_FRONT | WF_TRANSPARENT | WF_NO_BACKGROUND);
+    window->widgets = window_top_toolbar_widgets;
+""", """        gRctOpaqueToolbars ? (WF_STICK_TO_FRONT | WF_NO_BACKGROUND) : (WF_STICK_TO_FRONT | WF_TRANSPARENT | WF_NO_BACKGROUND));
+    window->widgets = window_top_toolbar_widgets;
+""", 1),
+        ("""static void window_top_toolbar_paint(rct_window* w, rct_drawpixelinfo* dpi)
+{
+    int32_t imgId;
+
+""", """static void window_top_toolbar_paint(rct_window* w, rct_drawpixelinfo* dpi)
+{
+    int32_t imgId;
+
+    if (gRctOpaqueToolbars)
+        gfx_fill_rect(
+            dpi, { w->windowPos, w->windowPos + ScreenCoordsXY{ w->width - 1, w->height - 1 } },
+            ColourMapA[NOT_TRANSLUCENT(w->colours[0])].darkest);
+
+""", 1),
+        ("static void window_top_toolbar_paint(rct_window* w, rct_drawpixelinfo* dpi);\n",
+         "static void window_top_toolbar_paint(rct_window* w, rct_drawpixelinfo* dpi);\nextern bool gRctOpaqueToolbars; // port/plugin/rct_engine.cpp\n", 1),
+    ],
+    "src/openrct2-ui/windows/GameBottomToolbar.cpp": [
+        ("""        WC_BOTTOM_TOOLBAR, WF_STICK_TO_FRONT | WF_TRANSPARENT | WF_NO_BACKGROUND);
+    window->widgets = window_game_bottom_toolbar_widgets;
+""", """        WC_BOTTOM_TOOLBAR,
+        gRctOpaqueToolbars ? (WF_STICK_TO_FRONT | WF_NO_BACKGROUND) : (WF_STICK_TO_FRONT | WF_TRANSPARENT | WF_NO_BACKGROUND));
+    window->widgets = window_game_bottom_toolbar_widgets;
+""", 1),
+        ("""static void window_game_bottom_toolbar_paint(rct_window* w, rct_drawpixelinfo* dpi)
+{
+""", """static void window_game_bottom_toolbar_paint(rct_window* w, rct_drawpixelinfo* dpi)
+{
+    if (gRctOpaqueToolbars)
+        gfx_fill_rect(
+            dpi, { w->windowPos, w->windowPos + ScreenCoordsXY{ w->width - 1, w->height - 1 } },
+            ColourMapA[NOT_TRANSLUCENT(w->colours[0])].darkest);
+""", 1),
+        ("static void window_game_bottom_toolbar_paint(rct_window *w, rct_drawpixelinfo *dpi);\n",
+         "static void window_game_bottom_toolbar_paint(rct_window *w, rct_drawpixelinfo *dpi);\nextern bool gRctOpaqueToolbars; // port/plugin/rct_engine.cpp\n", 1),
+    ],
     "src/openrct2/paint/Paint.cpp": [
+        # The rows of tiles below a rectangle follow the park's highest thing
+        # (paint/rct_paint_bound.h), not the highest that any map can hold.
+        ("    uint16_t numVerticalTiles = (session->DPI.height + 2128) >> 5;\n",
+         "    uint16_t numVerticalTiles = (session->DPI.height + gRctPaintMargin) >> 5;\n", 1),
+        ("template<uint8_t direction> void PaintSessionGenerateRotate(paint_session* session)\n",
+         "extern int32_t gRctPaintMargin; // paint/rct_paint_bound.h\n\ntemplate<uint8_t direction> void PaintSessionGenerateRotate(paint_session* session)\n", 1),
         ("    auto* const g1 = gfx_get_g1_element(image_id & 0x7FFFF);\n    if (g1 == nullptr)\n    {\n        return nullptr;\n    }\n\n    const auto swappedRotation",
          "    auto* const g1 = gfx_get_g1_element_stored(image_id & 0x7FFFF);\n    if (g1 == nullptr)\n    {\n        return nullptr;\n    }\n\n    const auto swappedRotation", 1),
         ('#include "Paint.h"\n', '#include "Paint.h"\n\n#include "../drawing/rct_store.h"\n', 1),
     ],
     # --- A view's columns are painted by two threads (core/rct_pair.h) ---
     "src/openrct2/interface/Viewport.cpp": [
+        ("""    std::vector<RecordedPaintSession>* recorded_sessions)
+{
+    uint32_t viewFlags = viewport->flags;
+""", """    std::vector<RecordedPaintSession>* recorded_sessions)
+{
+    void RctPaintBoundRefresh(); // paint/rct_paint_bound.h
+    RctPaintBoundRefresh();
+    uint32_t viewFlags = viewport->flags;
+""", 1),
         ('#include "Viewport.h"\n', '#include "Viewport.h"\n\n#include "../core/rct_pair.h"\n\n#include <atomic>\n', 1),
         ("""    bool useMultithreading = gConfigGeneral.multithreading;
     if (useMultithreading && _paintJobs == nullptr)

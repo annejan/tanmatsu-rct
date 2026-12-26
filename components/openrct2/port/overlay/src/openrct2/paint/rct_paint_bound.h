@@ -24,3 +24,21 @@ struct paint_session;
 bool RctPaintTileCulled(const paint_session* session, const CoordsXY& tile);
 // PC tests: true is upstream's order (never culled here).
 extern bool gRctPaintFullMargin;
+
+// How far below a rectangle the painter looks, in pixels. Upstream looks
+// 2,128 pixels down for every rectangle: the highest thing any map can
+// hold. A park whose highest thing is at 300 needs a fifth of those rows
+// of tiles, and each row costs map and entity look-ups in PSRAM. The value
+// follows the park: the highest tile element and the highest entity, found
+// by a walk over all of them. While that walk is out of date the value is
+// upstream's 2,128:
+//   - after a game action (anything the player builds, removes or sets,
+//     ghosts of things being placed too), until 20 game updates passed
+//     without one;
+//   - outside a park in play (title screen, editors);
+//   - while the virtual floor shows.
+// An entity that moves above the value raises it at once.
+extern int32_t gRctPaintMargin;
+void RctPaintBoundStale();           // the map may have changed
+void RctPaintBoundEntity(int32_t z); // an entity is at this height now
+void RctPaintBoundRefresh();         // before a view is painted, on the game's thread

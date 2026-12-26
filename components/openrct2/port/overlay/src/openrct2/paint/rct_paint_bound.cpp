@@ -5,7 +5,11 @@
 
 #include "../config/Config.h"
 #include "../interface/Viewport.h"
+#include "../Game.h"
+#include "../OpenRCT2.h"
+#include "../world/Entity.h"
 #include "../world/Map.h"
+#include "../world/Sprite.h"
 #include "../world/Surface.h"
 #include "../world/TileElement.h"
 #include "Paint.h"
@@ -114,4 +118,103 @@ bool RctPaintTileCulled(const paint_session* session, const CoordsXY& tile)
         lowest = std::min<int32_t>(lowest, surface->base_height);
     }
     return screenMinY - lowest * COORDS_Z_STEP + BelowPad() <= dpi.y;
+}
+
+int32_t gRctPaintMargin = 2128;
+
+namespace
+{
+    constexpr int32_t kFullMargin = 2128;
+    // Above the highest element and the highest entity. Measured with
+    // tools/host/scroll-check.sh and RCT_BOUND_LESS: 1,920 views of three
+    // parks are equal to upstream's down to 64 pixels above the highest
+    // element and differ in 7 pixels at 32. Six rows of tiles more than
+    // that are kept here: the cost of a row is small against the 53 rows
+    // that a park of middle height saves.
+    constexpr int32_t kElementPad = 96 + 192;
+    constexpr int32_t kEntityPad = 192 + 192;
+    // Game updates without an action before the walk: half a second.
+    constexpr uint32_t kCalmTicks = 20;
+
+    bool _valid = false;
+    uint32_t _staleTick = 0;
+    int32_t _elementTop = 0;
+    int32_t _entityTop = 0;
+    uint8_t _screenFlags = 0xFF;
+
+    void Walk()
+    {
+        int32_t top = 0;
+        tile_element_iterator it;
+        tile_element_iterator_begin(&it);
+        while (tile_element_iterator_next(&it))
+        {
+            top = std::max(top, it.element->GetClearanceZ());
+            if (it.element->GetType() == TILE_ELEMENT_TYPE_SURFACE)
+                top = std::max<int32_t>(top, it.element->AsSurface()->GetWaterHeight());
+        }
+        _elementTop = top;
+        int32_t entityTop = 0;
+        for (int32_t i = 0; i < MAX_ENTITIES; i++)
+        {
+            const auto* entity = GetEntity(i);
+            if (entity != nullptr && entity->x != LOCATION_NULL)
+                entityTop = std::max<int32_t>(entityTop, entity->z);
+        }
+        _entityTop = entityTop;
+    }
+} // namespace
+
+void RctPaintBoundStale()
+{
+    _valid = false;
+    _staleTick = gCurrentTicks;
+    gRctPaintMargin = kFullMargin;
+}
+
+void RctPaintBoundEntity(int32_t z)
+{
+    if (z > _entityTop)
+    {
+        _entityTop = z;
+        if (gRctPaintMargin < z + kEntityPad)
+            gRctPaintMargin = std::min(kFullMargin, z + kEntityPad);
+    }
+}
+
+void RctPaintBoundRefresh()
+{
+    if (gScreenFlags != _screenFlags)
+    {
+        _screenFlags = gScreenFlags;
+        RctPaintBoundStale();
+    }
+    if (gRctPaintFullMargin || gScreenFlags != SCREEN_FLAGS_PLAYING
+        || (gConfigGeneral.virtual_floor_style != VirtualFloorStyles::Off && virtual_floor_is_enabled()))
+    {
+        gRctPaintMargin = kFullMargin;
+        return;
+    }
+    if (!_valid)
+    {
+        bool calm = gCurrentTicks - _staleTick >= kCalmTicks; // also true after a load set the clock back
+#ifndef RCT_TANMATSU
+        calm = calm || getenv("RCT_BOUND_NOW") != nullptr; // PC tests draw without game updates
+#endif
+        if (!calm)
+            return;
+        Walk();
+        _valid = true;
+    }
+    int32_t top = _elementTop + kElementPad;
+    // The arrow of a track under construction floats at the next piece's height.
+    if (gMapSelectFlags & MAP_SELECT_FLAG_ENABLE_ARROW)
+        top = std::max(top, gMapSelectArrowPosition.z + kEntityPad);
+    top = std::max(top, _entityTop + kEntityPad);
+#ifndef RCT_TANMATSU
+    // PC tests: a value that is too small must show in the comparison.
+    if (const char* less = getenv("RCT_BOUND_LESS"))
+        top -= atoi(less);
+#endif
+    gRctPaintMargin = std::min(kFullMargin, top);
 }

@@ -26,6 +26,7 @@
 #    include "../ride/Ride.h"
 
 uint32_t rct_store_pin_skips(); // drawing/rct_store.cpp
+extern int32_t gRctPaintMargin; // paint/rct_paint_bound.h
 
 static void RctScrollBench(rct_viewport& viewport, rct_drawpixelinfo& dpi)
 {
@@ -183,6 +184,13 @@ static void RctScrollBench(rct_viewport& viewport, rct_drawpixelinfo& dpi)
             viewport_render(&dpi, &viewport, { { left, h - dy }, { right, h } });
         else if (dy < 0)
             viewport_render(&dpi, &viewport, { { left, 0 }, { right, -dy } });
+        // "bars": the game also paints the view again under its two
+        // see-through toolbars at every step (viewport_shift_pixels).
+        if (strcmp(mode, "bars") == 0)
+        {
+            viewport_render(&dpi, &viewport, { { 0, 0 }, { w, 28 } });
+            viewport_render(&dpi, &viewport, { { 0, h - 32 }, { w, h } });
+        }
     }
     if (!full && steps > 0)
     {
@@ -192,6 +200,7 @@ static void RctScrollBench(rct_viewport& viewport, rct_drawpixelinfo& dpi)
         for (size_t i = 0; i < kept.size(); i++)
             different += kept[i] != dpi.bits[i];
         std::printf("scroll bench: %d steps of %d,%d; %zu pixels differ from a whole redraw\n", steps, dx, dy, different);
+        std::printf("scroll bench: the painter looks %d pixels below a rectangle\n", static_cast<int>(gRctPaintMargin));
     }
 }
 
