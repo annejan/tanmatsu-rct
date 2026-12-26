@@ -335,10 +335,12 @@ void SawyerChunkReader::ReadChunk(void* dst, size_t length)
         }
         else
         {
-            // As DecodeChunkRepeat().
+            // As DecodeChunkRepeat(), but a chunk may fill its destination
+            // to the last byte: upstream refuses that, and the map of a
+            // scenario (2,560,076 bytes) then went through a second block.
             size_t count = (code & 7) + 1;
             const uint8_t* copySrc = dst8 + static_cast<int32_t>(code >> 3) - 32;
-            if (dst8 + count >= dstEnd || copySrc + count >= dstEnd)
+            if (dst8 + count > dstEnd || copySrc + count > dstEnd)
             {
                 throw SawyerChunkException(EXCEPTION_MSG_DESTINATION_TOO_SMALL);
             }
