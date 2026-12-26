@@ -174,13 +174,13 @@ static void heartbeat_task(void* arg) {
                  (double)(ticks / 1e3f / (updates ? updates : 1)), (double)(draws / 1e3f / n),
                  (double)(v.pictures ? v.convert_us / 1e3f / v.pictures : 0.0f),
                  (double)(v.pictures ? v.wait_us / 1e3f / v.pictures : 0.0f), (unsigned)(v.between_us / 1000));
-        ESP_LOGI(TAG, "alive: internal %u free (lowest %u), PSRAM %u free (block %u, lowest %u); game stack left %u",
+        ESP_LOGI(TAG, "alive: internal %u free (lowest %u), PSRAM %u free (block %u, lowest %u); stack left: game %u, second painter %u",
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM),
-                 game_task != NULL ? (unsigned)uxTaskGetStackHighWaterMark(game_task) : 0u);
+                 game_task != NULL ? (unsigned)uxTaskGetStackHighWaterMark(game_task) : 0u, rct_pair_stack_left());
         tpk_sdlog_sync();
     }
 }
@@ -203,7 +203,14 @@ static void game_main(void* arg) {
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
     tpk_sdlog_flush();
     static char error[320];
-    if (!rct_plugin_load(RCT_PLUGIN, error, sizeof(error))) {
+    // The engine that came with the app from the app repository, or else
+    // the one in the game's folder (a build from source). A file of another
+    // build is refused by its head, and then the other place is tried.
+    bool loaded = exists(RCT_PLUGIN_STORE) && rct_plugin_load(RCT_PLUGIN_STORE, error, sizeof(error));
+    if (!loaded && (exists(RCT_PLUGIN) || error[0] == 0)) {
+        loaded = rct_plugin_load(RCT_PLUGIN, error, sizeof(error));
+    }
+    if (!loaded) {
         fatal(error);
     }
     rct_screen_show("Loading the park...", "Power button: leave the game");

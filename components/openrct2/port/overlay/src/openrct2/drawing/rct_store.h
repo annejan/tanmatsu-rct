@@ -14,6 +14,9 @@
 // bytes were brought into the cache, and until 64 more elements were resolved.
 // The engine uses a sprite at once (one draw call takes up to three), so that
 // is enough; nothing may keep such a pointer.
+//
+// Two threads may draw (core/rct_pair.h): each has its own 64 elements, and a
+// flag guards the cache. The bytes are counted for both threads together.
 #pragma once
 
 #include <cstddef>

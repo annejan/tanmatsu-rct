@@ -52,6 +52,14 @@ PATCHES = {
         }
 """, """        rct_store_adopt_file(path, fs.GetPosition(), _g2.header.total_size, _g2.elements.data(), _g2.header.num_entries);
 """, 1),
+        # Upstream builds a two-colour sprite's palette in a global array:
+        # two threads that draw would mix their colours. Each call has its own.
+        ("static std::optional<PaletteMap> FASTCALL gfx_draw_sprite_get_palette(ImageId imageId)\n{",
+         "static std::optional<PaletteMap> FASTCALL gfx_draw_sprite_get_palette(ImageId imageId, uint8_t (&scratch)[256])\n{", 1),
+        ("    auto paletteMap = PaletteMap(gPeepPalette);\n    if (imageId.HasTertiary())\n    {\n        paletteMap = PaletteMap(gOtherPalette);\n",
+         "    std::memcpy(scratch, imageId.HasTertiary() ? gOtherPalette : gPeepPalette, 256);\n    auto paletteMap = PaletteMap(scratch);\n    if (imageId.HasTertiary())\n    {\n", 1),
+        ("        auto palette = gfx_draw_sprite_get_palette(imageId);\n",
+         "        uint8_t scratch[256];\n        auto palette = gfx_draw_sprite_get_palette(imageId, scratch);\n", 1),
         ("const rct_g1_element* gfx_get_g1_element(int32_t image_id)\n{",
          """const rct_g1_element* gfx_get_g1_element(int32_t image_id)
 {
@@ -616,6 +624,127 @@ size_t sawyercoding_decode_sv4(const uint8_t* src, uint8_t* dst, size_t length, 
 """, 1),
         ('#include "Viewport.h"\n', '#include "Viewport.h"\n#include "rct_scroll_bench.h"\n', 1),
     ],
+    # --- A paint struct needs a sprite's size, not its pixels: no read from
+    # the card for a sprite that is not drawn, and the painter's first half
+    # does not touch the sprite cache ---
+    "src/openrct2/paint/Paint.cpp": [
+        ("    auto* const g1 = gfx_get_g1_element(image_id & 0x7FFFF);\n    if (g1 == nullptr)\n    {\n        return nullptr;\n    }\n\n    const auto swappedRotation",
+         "    auto* const g1 = gfx_get_g1_element_stored(image_id & 0x7FFFF);\n    if (g1 == nullptr)\n    {\n        return nullptr;\n    }\n\n    const auto swappedRotation", 1),
+        ('#include "Paint.h"\n', '#include "Paint.h"\n\n#include "../drawing/rct_store.h"\n', 1),
+    ],
+    # --- A view's columns are painted by two threads (core/rct_pair.h) ---
+    "src/openrct2/interface/Viewport.cpp": [
+        ('#include "Viewport.h"\n', '#include "Viewport.h"\n\n#include "../core/rct_pair.h"\n\n#include <atomic>\n', 1),
+        ("""    bool useMultithreading = gConfigGeneral.multithreading;
+    if (useMultithreading && _paintJobs == nullptr)
+    {
+        _paintJobs = std::make_unique<JobPool>();
+    }
+    else if (useMultithreading == false && _paintJobs != nullptr)
+    {
+        _paintJobs.reset();
+    }
+
+    bool useParallelDrawing = false;
+    if (useMultithreading && (dpi->DrawingEngine->GetFlags() & DEF_PARALLEL_DRAWING))
+    {
+        useParallelDrawing = true;
+    }
+
+""", "", 1),
+        ("""        if (useMultithreading)
+        {
+            _paintJobs->AddTask(
+                [session, recorded_sessions, index]() -> void { viewport_fill_column(session, recorded_sessions, index); });
+        }
+        else
+        {
+            viewport_fill_column(session, recorded_sessions, index);
+        }
+    }
+
+    if (useMultithreading)
+    {
+        _paintJobs->Join();
+    }
+
+    // Paint columns.
+    for (auto* session : _paintColumns)
+    {
+        if (useParallelDrawing)
+        {
+            _paintJobs->AddTask([session]() -> void { viewport_paint_column(session); });
+        }
+        else
+        {
+            viewport_paint_column(session);
+        }
+    }
+    if (useParallelDrawing)
+    {
+        _paintJobs->Join();
+    }
+""", """    }
+
+    // Each column is its own session and its own pixels: two threads take
+    // columns from one counter, first to fill them, then to draw them.
+    RctColumnWork fill{ { 0 }, recorded_sessions, false };
+    RctRunColumns(fill);
+    RctColumnWork draw{ { 0 }, nullptr, true };
+    RctRunColumns(draw);
+    // The floating texts (money) use the string buffers: one thread.
+    for (auto* session : _paintColumns)
+    {
+        if (session->PSStringHead != nullptr)
+        {
+            PaintDrawMoneyStructs(&session->DPI, session->PSStringHead);
+        }
+    }
+""", 1),
+        ("""        viewport_paint_weather_gloom(&session->DPI);
+    }
+
+    if (session->PSStringHead != nullptr)
+    {
+        PaintDrawMoneyStructs(&session->DPI, session->PSStringHead);
+    }
+}
+""", """        viewport_paint_weather_gloom(&session->DPI);
+    }
+}
+
+namespace
+{
+    struct RctColumnWork
+    {
+        std::atomic<uint32_t> next;
+        std::vector<RecordedPaintSession>* recorded;
+        bool draw;
+    };
+
+    void RctColumnWorker(void* arg, int)
+    {
+        auto& work = *static_cast<RctColumnWork*>(arg);
+        const uint32_t count = static_cast<uint32_t>(_paintColumns.size());
+        for (uint32_t i = work.next.fetch_add(1); i < count; i = work.next.fetch_add(1))
+        {
+            if (work.draw)
+                viewport_paint_column(_paintColumns[i]);
+            else
+                viewport_fill_column(_paintColumns[i], work.recorded, i);
+        }
+    }
+
+    void RctRunColumns(RctColumnWork& work)
+    {
+        if (_paintColumns.size() >= 2)
+            RctPairRun(RctColumnWorker, &work);
+        else
+            RctColumnWorker(&work, 0);
+    }
+} // namespace
+""", 1),
+    ],
     # --- A tile that does not reach the drawn rectangle is dropped before
     # it is prepared (paint/rct_paint_bound.h) ---
     "src/openrct2/paint/tile_element/Paint.TileElement.cpp": [
@@ -785,13 +914,23 @@ def main():
             path = os.path.join(folder, name)
             files[os.path.relpath(path, OVERLAY)] = read(path)
 
-    # The engine is one task on the badge and a plugin there has no
-    # thread-local storage: these variables become plain ones. Inside a
-    # function "thread_local" also means "static", so that word takes its
-    # place there. The painting threads stay off (multi_threading in
-    # config.ini, off by default).
+    # A plugin on the badge has no thread-local storage, and the engine has
+    # two threads at most: the game's and the painter's helper
+    # (core/rct_pair.h). A thread-local buffer becomes two, chosen by
+    # RctPairSelf(): the text buffers, which the painter's first half uses
+    # for signs and banners. What has a start value (the two palettes, which
+    # the port only reads, and a random generator) becomes a plain variable;
+    # inside a function "thread_local" also means "static".
     for rel, data in files.items():
         if rel.startswith("src/openrct2") and rel.endswith((".cpp", ".h", ".hpp")) and b"thread_local " in data:
+            before = data
+            data = re.sub(rb"(?m)^extern thread_local (\w+) (gCommon\w+)\[(\d+)\];",
+                          rb"extern \1 \2Pair[2][\3];\n#define \2 (\2Pair[::RctPairSelf()])", data)
+            data = re.sub(rb"(?m)^thread_local (\w+) (gCommon\w+)\[(\d+)\];", rb"\1 \2Pair[2][\3];", data)
+            data = re.sub(rb"(?m)^([ \t]+)thread_local ([\w:<>]+) (\w+);",
+                          rb"\1static \2 \3Pair[2];\n\1\2& \3 = \3Pair[::RctPairSelf()];", data)
+            if data != before:
+                data = b"int RctPairSelf();\n" + data
             data = data.replace(b"static thread_local ", b"static ").replace(b"extern thread_local ", b"extern ")
             data = re.sub(rb"(?m)^([ \t]+)thread_local ", rb"\1static ", data)
             files[rel] = data.replace(b"thread_local ", b"")

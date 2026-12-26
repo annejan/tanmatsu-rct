@@ -50,6 +50,8 @@ void*   rct_host_alloc(size_t bytes);
 bool rct_host_video_start(int width, int height);
 void rct_host_palette(const uint8_t* rgbx, int first, int count);
 void rct_host_present(const uint8_t* bits, int pitch);
+// The conversion of a picture to the panel's colours on one core or on two.
+void rct_host_convert_cores(int cores);
 // The pointer: 32x32, one bit a pixel, as SDL_CreateCursor() takes it
 // (data 1 with mask 1 is black, data 0 with mask 1 white). NULL hides it.
 void rct_host_cursor_shape(const uint8_t* data, const uint8_t* mask, int hot_x, int hot_y);
@@ -60,6 +62,12 @@ bool rct_host_command(char* line, size_t size);
 // Counts for the heartbeat line.
 // For one picture: the game updates before it, their time, the drawing time.
 void rct_host_frame_stats(unsigned updates, unsigned update_us, unsigned draw_us);
+
+// Two cores: work(arg, 1) runs on the other core and work(arg, 0) here;
+// returns when both are done (port/app/rct_pair.c). Not from two tasks at once.
+void rct_host_both(void (*work)(void* arg, int part), void* arg);
+// 1 in the task that runs part 1, else 0.
+int  rct_host_pair_self(void);
 
 // The engine's entry (port/plugin/rct_entry.cpp), named in the plugin's head.
 int rct_engine_main(void);

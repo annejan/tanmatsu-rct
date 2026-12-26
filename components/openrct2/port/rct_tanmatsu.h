@@ -18,6 +18,9 @@ extern "C" {
 // The engine: too large for the app's place in flash, so it is a file that
 // the app loads into PSRAM (port/app/rct_plugin.c).
 #define RCT_PLUGIN   RCT_GAME_DIR "/rct.plg"
+// The same file where the app repository installs it, with the app. This
+// one is tried first.
+#define RCT_PLUGIN_STORE RCT_SD_MOUNT "/apps/com.annejan.rct/rct.plg"
 
 // Shows a message and goes back to the launcher. Does not return.
 typedef void (*rct_fatal_fn)(const char* message);

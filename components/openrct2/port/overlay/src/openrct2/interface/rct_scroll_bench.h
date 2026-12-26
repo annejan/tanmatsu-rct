@@ -18,6 +18,7 @@
 #    include <cstring>
 #    include <vector>
 
+#    include "../core/rct_pair.h"
 #    include "../paint/rct_paint_bound.h"
 #    include "../Game.h"
 
@@ -44,6 +45,8 @@ static void RctScrollBench(rct_viewport& viewport, rct_drawpixelinfo& dpi)
         dpi.DrawingEngine = checkEngine.get();
         std::vector<uint8_t> bounded(static_cast<size_t>(cw) * ch), first(static_cast<size_t>(cw) * ch);
         size_t different = 0, views = 0, unstable = 0;
+        // RCT_PAIR_CHECK: the tested picture is also painted by two threads (core/rct_pair.h).
+        const bool pair = getenv("RCT_PAIR_CHECK") != nullptr;
         for (int rotation = 0; rotation < 4; rotation++)
         {
             gCurrentRotation = rotation;
@@ -58,12 +61,15 @@ static void RctScrollBench(rct_viewport& viewport, rct_drawpixelinfo& dpi)
                 // it is drawn twice, and only pixels that are equal in
                 // both are compared.
                 gRctPaintFullMargin = true;
+                gRctTwoThreads = false;
                 viewport_render(&dpi, &viewport, { { 0, 0 }, { cw, ch } });
                 memcpy(first.data(), dpi.bits, first.size());
                 gRctPaintFullMargin = false;
+                gRctTwoThreads = pair;
                 viewport_render(&dpi, &viewport, { { 0, 0 }, { cw, ch } });
                 memcpy(bounded.data(), dpi.bits, bounded.size());
                 gRctPaintFullMargin = true;
+                gRctTwoThreads = false;
                 viewport_render(&dpi, &viewport, { { 0, 0 }, { cw, ch } });
                 size_t d = 0;
                 for (size_t k = 0; k < bounded.size(); k++)
@@ -99,6 +105,7 @@ static void RctScrollBench(rct_viewport& viewport, rct_drawpixelinfo& dpi)
             viewport.viewPos = start;
         }
         gRctPaintFullMargin = false;
+        gRctTwoThreads = pair;
         std::printf(
             "cull check: %zu views, %zu pixels differ (%zu more differ between two draws of upstream's own)\n", views, different,
             unstable);

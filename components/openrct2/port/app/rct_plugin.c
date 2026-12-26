@@ -54,7 +54,7 @@ static const rct_plugin_head_t* head(void) {
 static bool load(load_job_t* job) {
     FILE* f = fopen(job->path, "rb");
     if (f == NULL) {
-        snprintf(job->error, job->error_size, "The engine is missing:\n%s\n\nCopy rct.plg of this release to the folder\n%s",
+        snprintf(job->error, job->error_size, "The engine is missing:\n%s\n\nInstall the app again from the app repository,\nor copy rct.plg of this release to the folder\n%s",
                  job->path, RCT_FOLDER);
         return false;
     }
@@ -70,8 +70,8 @@ static bool load(load_job_t* job) {
     if (!head_ok || strlen(sha) < 8 || strncmp(h.app_elf_sha256, sha, strlen(sha)) != 0) {
         ESP_LOGE(TAG, "%s is of app %.16s, this app is %.16s", job->path, head_ok ? h.app_elf_sha256 : "(no plugin)", sha);
         snprintf(job->error, job->error_size,
-                 "The engine file does not belong to this app:\n%s\n\nCopy rct.plg of the same release as the app to the "
-                 "folder\n%s",
+                 "The engine file does not belong to this app:\n%s\n\nInstall the app again from the app repository,\nor copy "
+                 "rct.plg of the same release as the app to the folder\n%s",
                  job->path, RCT_FOLDER);
         fclose(f);
         return false;

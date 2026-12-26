@@ -16,11 +16,13 @@ extern "C" void rct_host_log(const char* line);
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <atomic>
 #include <deque>
 #include <mutex>
 #include <string>
 #include <unistd.h>
 #include <unordered_map>
+#include "../core/rct_pair.h"
 #include "Drawing.h"
 #include <vector>
 
@@ -62,21 +64,28 @@ namespace
     };
 
 #ifdef RCT_TANMATSU
-    // On the badge the engine is one task (no drawing threads, objects are
-    // loaded in a plain loop), and a lock around every sprite was 12 % of
-    // the time of a picture there.
-    struct NoLock
+    // On the badge two tasks draw, each on its own core (core/rct_pair.h).
+    // A pthread mutex around every sprite was 12 % of the time of a picture
+    // there, so this is a flag that the other core waits for. It is held for
+    // a few instructions, or for one read from the card.
+    struct SpinLock
     {
+        std::atomic_flag flag = ATOMIC_FLAG_INIT;
         void lock()
         {
+            while (flag.test_and_set(std::memory_order_acquire))
+            {
+            }
         }
         void unlock()
         {
+            flag.clear(std::memory_order_release);
         }
     };
-    using StoreLock = NoLock;
+    using StoreLock = SpinLock;
 #else
-    using StoreLock = std::recursive_mutex;
+    // Not a recursive one: what would wait for ever on the badge waits for ever here too.
+    using StoreLock = std::mutex;
 #endif
     StoreLock _lock;
     bool _ready;
@@ -111,8 +120,9 @@ namespace
     std::vector<uint8_t> _listPending; // records not in the file yet
     std::vector<std::pair<std::string, Listed>> _listedPending;
 
-    rct_g1_element _resolved[64];
-    uint32_t _resolvedNext;
+    // One row for each of the two threads that draw.
+    rct_g1_element _resolved[2][64];
+    uint32_t _resolvedNext[2];
     rct_store_stats _stats;
 
     void Fail(const char* what)
@@ -548,11 +558,23 @@ void rct_store_release(uint8_t* offset)
     _stats.handles--;
 }
 
+namespace
+{
+    const uint8_t* PixelsOf(const uint8_t* offset);
+}
+
 const uint8_t* rct_store_pixels(const uint8_t* offset)
 {
     if (!rct_store_is_handle(offset))
         return offset;
     std::lock_guard<StoreLock> guard(_lock);
+    return PixelsOf(offset);
+}
+
+namespace
+{
+const uint8_t* PixelsOf(const uint8_t* offset)
+{
     const uint32_t index = ToIndex(offset);
     if (index >= _entries.size() || !_entries[index].used)
     {
@@ -561,15 +583,17 @@ const uint8_t* rct_store_pixels(const uint8_t* offset)
     }
     return Pixels(index);
 }
+} // namespace
 
 const rct_g1_element* rct_store_resolve(const rct_g1_element* element)
 {
     if (element == nullptr || !rct_store_is_handle(element->offset))
         return element;
+    const int self = gRctTwoThreads ? RctPairSelf() : 0;
     std::lock_guard<StoreLock> guard(_lock);
-    rct_g1_element& out = _resolved[_resolvedNext++ % std::size(_resolved)];
+    rct_g1_element& out = _resolved[self][_resolvedNext[self]++ % std::size(_resolved[self])];
     out = *element;
-    out.offset = const_cast<uint8_t*>(rct_store_pixels(element->offset));
+    out.offset = const_cast<uint8_t*>(PixelsOf(element->offset));
     return &out;
 }
 
@@ -758,7 +782,7 @@ void rct_store_rest()
         free(b.data);
     }
     _bigs.clear();
-    _resolvedNext = 0;
+    _resolvedNext[0] = _resolvedNext[1] = 0;
     free(_ring);
     _ring = nullptr;
 }

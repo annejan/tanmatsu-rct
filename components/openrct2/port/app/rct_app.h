@@ -34,6 +34,8 @@ void rct_video_take_stats(rct_video_stats_t* out);
 void rct_video_stop(void);
 // Writes the picture on the panel, at half size, as a PPM file.
 bool rct_video_save(const char* path);
+// The least that was ever free of the second painter's stack (rct_pair.c); 0 before it started.
+unsigned rct_pair_stack_left(void);
 // True from the game's first picture on.
 bool rct_video_running(void);
 

@@ -23,12 +23,15 @@ namespace
     // tries smaller values to show how much room this leaves.
     constexpr int32_t kBelowPad = 52 + 32;
 
+#ifndef RCT_TANMATSU
+    const char* const kPadText = getenv("RCT_PAINT_PAD");
+#endif
+
     int32_t BelowPad()
     {
 #ifndef RCT_TANMATSU
-        static const char* text = getenv("RCT_PAINT_PAD");
-        if (text != nullptr)
-            return atoi(text);
+        if (kPadText != nullptr)
+            return atoi(kPadText);
 #endif
         return kBelowPad;
     }

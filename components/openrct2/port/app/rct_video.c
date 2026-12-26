@@ -106,9 +106,10 @@ static void draw_cursor(uint16_t* picture) {
 
 // The largest cost of a picture (14 ms of 32 at the first measurement, as a
 // plain loop at -Os): four pixels a step, and optimised for speed.
-__attribute__((optimize("O3"))) static void convert(uint16_t* picture, const uint8_t* bits, int pitch) {
+__attribute__((optimize("O3"))) static void convert_rows(uint16_t* picture, const uint8_t* bits, int pitch, int first,
+                                                         int end) {
     const uint16_t* const pal = palette;
-    for (int y = 0; y < height; y++) {
+    for (int y = first; y < end; y++) {
         const uint8_t* src = bits + (size_t)y * (size_t)pitch;
         uint16_t*      dst = picture + (size_t)y * (size_t)width;
         int            x   = 0;
@@ -123,6 +124,34 @@ __attribute__((optimize("O3"))) static void convert(uint16_t* picture, const uin
             dst[x] = pal[src[x]];
         }
     }
+}
+
+// The rows in two halves, one on each core (rct_pair.c).
+typedef struct {
+    uint16_t*      picture;
+    const uint8_t* bits;
+    int            pitch;
+} convert_job_t;
+
+static int convert_cores = 2;
+
+static void convert_half(void* arg, int part) {
+    const convert_job_t* job = arg;
+    const int            mid = height / 2;
+    convert_rows(job->picture, job->bits, job->pitch, part == 0 ? 0 : mid, part == 0 ? mid : height);
+}
+
+static void convert(uint16_t* picture, const uint8_t* bits, int pitch) {
+    if (convert_cores == 2) {
+        convert_job_t job = {picture, bits, pitch};
+        rct_host_both(convert_half, &job);
+    } else {
+        convert_rows(picture, bits, pitch, 0, height);
+    }
+}
+
+void rct_host_convert_cores(int cores) {
+    convert_cores = cores == 2 ? 2 : 1;
 }
 
 void rct_host_present(const uint8_t* bits, int pitch) {

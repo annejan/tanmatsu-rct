@@ -5,6 +5,9 @@
 # same with less room below a tile (RCT_PAINT_PAD), to show at which value
 # pictures begin to differ.
 #   tools/host/scroll-check.sh            (after tools/host/build.sh openrct2-cli)
+# With RCT_PAIR_CHECK=1 the tested pictures are also painted by two threads
+# (core/rct_pair.h), against upstream's order on one thread:
+#   RCT_PAIR_CHECK=1 PADS=default tools/host/scroll-check.sh
 set -u
 R=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$R/host/scroll"

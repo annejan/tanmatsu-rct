@@ -20,6 +20,7 @@
 #include <openrct2/drawing/X8DrawingEngine.h>
 #include <openrct2/drawing/rct_store.h>
 #include <openrct2/localisation/Date.h>
+#include <openrct2/core/rct_pair.h>
 #include <openrct2/paint/rct_paint_bound.h>
 #include <openrct2/management/Finance.h>
 #include <openrct2/peep/Guest.h>
@@ -142,6 +143,8 @@ namespace
 //   scroll <dx> <dy> <frames>   the main view moves by dx,dy pixels a picture for so many pictures; the
 //                    time of a picture goes to the log at the end
 //   view <x> <y>     the main view to a place (its top left corner; "status" names the place)
+//   threads 1|2      the painter's threads (core/rct_pair.h)
+//   convert 1|2      the cores that turn a picture into the panel's colours
 //   margin full|park the painter looks 2,128 pixels below a rectangle as upstream does, or only at the tiles
 //                    that reach it (paint/rct_paint_bound.h)
 extern "C" void rct_sdl_point(int x, int y); // rct_sdl.cpp
@@ -205,6 +208,18 @@ extern "C" void rct_engine_commands(void)
         {
             w->savedViewPos = { a, b };
         }
+        return;
+    }
+    if (strncmp(line, "threads ", 8) == 0)
+    {
+        gRctTwoThreads = atoi(line + 8) == 2;
+        rct_host_log(gRctTwoThreads ? "script: two threads paint" : "script: one thread paints");
+        return;
+    }
+    if (strncmp(line, "convert ", 8) == 0)
+    {
+        rct_host_convert_cores(atoi(line + 8));
+        rct_host_log(atoi(line + 8) == 2 ? "script: two cores convert" : "script: one core converts");
         return;
     }
     if (strncmp(line, "margin ", 7) == 0)
