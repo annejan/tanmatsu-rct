@@ -50,6 +50,8 @@ void rct_screen_end(void);
 // the file), so that badgelink can reach a badge that nobody is at.
 void rct_autotest_guard(void);
 void rct_autotest_load(void);
+// True when this start is a restart of the app for another park.
+bool rct_autotest_carried(void);
 // RCT_GAME_DIR/script.txt, when there is one: mouse and key events for a
 // test with nobody at the badge (rct_script.c).
 void rct_script_load(void);

@@ -35,6 +35,7 @@
 #include <openrct2/ui/UiContext.h>
 #include <openrct2/world/Map.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 void RctSoundFrame(); // rct_sound.cpp
 
@@ -46,6 +47,8 @@ using namespace OpenRCT2::Ui;
 
 namespace
 {
+    void noteLastPark();
+
     class TanmatsuDrawingEngine final : public X8DrawingEngine
     {
         static constexpr uint32_t panelWidth = 800, panelHeight = 480;
@@ -94,6 +97,7 @@ namespace
             }
             rct_host_present(_bits, static_cast<int>(_pitch));
             RctSoundFrame();
+            noteLastPark();
             static RctPortCounts last;
             const RctPortCounts now = gRctPortCounts;
             rct_host_frame_stats(
@@ -108,34 +112,75 @@ namespace
         return std::shared_ptr<T>(std::move(src));
     }
 
-    // The park to open: the first line of start.txt, else the first scenario
-    // in Scenarios. Empty: the title screen.
-    std::string startPark()
+    std::string firstLine(const char* path)
     {
         char line[256] = "";
-        if (FILE* f = fopen(RCT_DIR "/start.txt", "r"))
+        if (FILE* f = fopen(path, "r"))
         {
             if (fgets(line, sizeof(line), f) != nullptr)
                 line[strcspn(line, "\r\n")] = '\0';
             fclose(f);
         }
-        if (line[0] != '\0')
-            return line;
-        std::string found;
-        if (DIR* dir = opendir(RCT_DIR "/Scenarios"))
+        return line;
+    }
+
+    bool fileExists(const std::string& path)
+    {
+        struct stat st;
+        return stat(path.c_str(), &st) == 0;
+    }
+
+    std::string lastWritten;
+
+    // The park to open. Empty: the title screen.
+    // 1. user/next.txt: the park that the player chose in the game's own
+    //    windows (RctSwitchPark() below). Used once.
+    // 2. user/last.txt: the park or the saved game that was open last. It
+    //    is put aside while it loads (last.trying) and written again when
+    //    the park is on the panel, so a file that cannot be loaded is not
+    //    tried at every start.
+    // 3. start.txt, a path written by hand.
+    std::string startPark()
+    {
+        std::string park = firstLine(RCT_DIR "/user/next.txt");
+        if (!park.empty())
         {
-            while (const dirent* e = readdir(dir))
-            {
-                const char* dot = strrchr(e->d_name, '.');
-                if (dot != nullptr && (strcasecmp(dot, ".sea") == 0 || strcasecmp(dot, ".sc6") == 0))
-                {
-                    found = std::string(RCT_DIR "/Scenarios/") + e->d_name;
-                    break;
-                }
-            }
-            closedir(dir);
+            remove(RCT_DIR "/user/next.txt");
+            rct_host_log("The park that was chosen in the game (user/next.txt):");
+            return park;
         }
-        return found;
+        park = firstLine(RCT_DIR "/user/last.txt");
+        if (!park.empty())
+        {
+            remove(RCT_DIR "/user/last.trying");
+            rename(RCT_DIR "/user/last.txt", RCT_DIR "/user/last.trying");
+            if (fileExists(park))
+            {
+                rct_host_log("The park that was open last (user/last.txt):");
+                return park;
+            }
+        }
+        park = firstLine(RCT_DIR "/start.txt");
+        if (!park.empty() && fileExists(park))
+        {
+            rct_host_log("The park of start.txt:");
+            return park;
+        }
+        return "";
+    }
+
+    // The park on the panel is the one to open at the next start.
+    void noteLastPark()
+    {
+        if (gScreenFlags != SCREEN_FLAGS_PLAYING || gCurrentLoadedPath.empty() || gCurrentLoadedPath == lastWritten)
+            return;
+        lastWritten = gCurrentLoadedPath;
+        if (FILE* f = fopen(RCT_DIR "/user/last.txt", "w"))
+        {
+            fprintf(f, "%s\n", lastWritten.c_str());
+            fclose(f);
+        }
+        remove(RCT_DIR "/user/last.trying");
     }
 } // namespace
 
@@ -399,6 +444,21 @@ extern "C" void rct_engine_commands(void)
     }
 }
 
+// A park that the player chose in the scenario list or in the load window
+// (context_load_park_from_file(), patch_engine.py). A park loads in the
+// memory of a fresh start and not beside another park, so the app starts
+// again with it. The park on the panel is saved first, as an autosave: "New
+// Game" does not ask.
+void RctSwitchPark(const char* path)
+{
+    if (gScreenFlags == SCREEN_FLAGS_PLAYING)
+    {
+        rct_host_log("An autosave of the park that is left");
+        game_autosave();
+    }
+    rct_host_open_park(path);
+}
+
 std::unique_ptr<IDrawingEngine> OpenRCT2::Ui::CreateSoftwareDrawingEngine(const std::shared_ptr<IUiContext>& uiContext)
 {
     return std::make_unique<TanmatsuDrawingEngine>(uiContext);
@@ -449,6 +509,7 @@ extern "C" int rct_engine_main(void)
             auto uiContext = toShared(CreateUiContext(env));
             auto context = CreateContext(env, audioContext, uiContext);
             rc = context->RunOpenRCT2(argc, argv.data());
+            noteLastPark(); // a park that was saved on the way out
         }
         else
             rc = runGame == EXITCODE_FAIL ? 1 : 0;

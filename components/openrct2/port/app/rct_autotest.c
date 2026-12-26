@@ -14,6 +14,7 @@
 #include <stdlib.h>
 
 #include "bsp/device.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -28,6 +29,23 @@ static const char TAG[] = "rct-autotest";
 
 static esp_timer_handle_t guard, limit;
 static volatile bool      person;
+static int64_t            limit_at;  // the time of the limit, in microseconds since the start
+
+// Over esp_restart(): the seconds that were left of the time limit.
+#define CARRY_MAGIC 0x52435431u
+static RTC_NOINIT_ATTR struct {
+    uint32_t magic, seconds;
+} carry;
+
+void rct_autotest_carry(void) {
+    const int64_t left = limit_at - esp_timer_get_time();
+    carry.seconds      = person ? 0u : left > 5000000 ? (uint32_t)(left / 1000000) : 5u;
+    carry.magic        = CARRY_MAGIC;
+}
+
+bool rct_autotest_carried(void) {
+    return carry.magic == CARRY_MAGIC;
+}
 
 static void restart(void* arg) {
     (void)arg;
@@ -69,6 +87,18 @@ void rct_autotest_load(void) {
         remove(RCT_GAME_DIR "/autotest.done");
         rename(RCT_GAME_DIR "/autotest.txt", RCT_GAME_DIR "/autotest.done");
     }
+    bool no_limit = false;
+    if (carry.magic == CARRY_MAGIC) {
+        // A start for another park: the same limit runs on. 0: a person played.
+        carry.magic = 0;
+        no_limit    = carry.seconds == 0;
+        seconds     = no_limit ? seconds : carry.seconds;
+    }
+    if (no_limit) {
+        rct_autotest_person();
+        return;
+    }
+    limit_at = esp_timer_get_time() + (int64_t)seconds * 1000000;
     ESP_LOGI(TAG, "Time limit %u s; a key ends it", seconds);
     if (guard != NULL) {
         esp_timer_stop(guard);
@@ -94,6 +124,13 @@ void rct_autotest_person(void) {
 #else
 
 void rct_autotest_person(void) {
+}
+
+void rct_autotest_carry(void) {
+}
+
+bool rct_autotest_carried(void) {
+    return false;
 }
 
 #endif

@@ -515,6 +515,20 @@ static size_t RleRepeatSize(const uint8_t* src, size_t srcLength)
     ],
     # --- A park that loads gets the sprite cache's memory ---
     "src/openrct2/Context.cpp": [
+        # A park that the player chooses (scenario list, load window) opens
+        # by a restart of the app: port/plugin/rct_engine.cpp, RctSwitchPark().
+        ("""bool context_load_park_from_file(const utf8* path)
+{
+""", """#ifdef RCT_TANMATSU
+void RctSwitchPark(const char* path);
+#endif
+
+bool context_load_park_from_file(const utf8* path)
+{
+#ifdef RCT_TANMATSU
+    RctSwitchPark(path);
+#endif
+""", 1),
         ("""        bool LoadParkFromStream(IStream* stream, const std::string& path, bool loadTitleScreenFirstOnFail) final override
         {
 """, """        bool LoadParkFromStream(IStream* stream, const std::string& path, bool loadTitleScreenFirstOnFail) final override

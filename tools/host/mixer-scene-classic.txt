@@ -18,6 +18,8 @@
 260 stop rain
 300 stop music
 320 file crowd css2.dat -1 80 32768 32768 65536 2900000
+340 file again css3.dat 0 90 32768 32768 65536 500000
 400 offset crowd
+400 offset again
 400 offset twice
 520 end

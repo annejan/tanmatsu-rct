@@ -19,6 +19,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_pthread.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/idf_additions.h"
@@ -145,16 +146,53 @@ static void prepare_files(void) {
         ESP_LOGI(TAG, "Unpacked %d archives", unpacked);
         rct_screen_show("Loading...", "Power button: leave the game");
     }
-    if (!exists(RCT_GAME_DIR "/Data/g1.dat")) {
-        fatal("Game data not found.\n\n"
-              "Copy the folders Data, ObjData and Scenarios of RollerCoaster Tycoon 2 to the folder\n" RCT_FOLDER
-              "\non the SD card. With RollerCoaster Tycoon Classic: make them from its Assets folder with "
-              "tools/make-data.py, as the README of this app says.");
+    // What a new player meets first: say which files are not there, and
+    // where each comes from.
+    static const struct {
+        const char* path;
+        const char* what;
+    } game[] = {
+        {RCT_GAME_DIR "/Data/g1.dat", RCT_FOLDER "/Data/g1.dat"},
+        {RCT_GAME_DIR "/ObjData", RCT_FOLDER "/ObjData/   (the objects)"},
+        {RCT_GAME_DIR "/Scenarios", RCT_FOLDER "/Scenarios/ (the parks)"},
+    }, engine[] = {
+        {RCT_GAME_DIR "/openrct2/g2.dat", RCT_FOLDER "/openrct2/g2.dat"},
+        {RCT_GAME_DIR "/openrct2/language/en-GB.txt", RCT_FOLDER "/openrct2/language/"},
+        {RCT_GAME_DIR "/openrct2/object", RCT_FOLDER "/openrct2/object/"},
+    };
+    static char text[640];
+    size_t      n       = 0;
+    bool        missing = false;
+    for (size_t i = 0; i < sizeof(game) / sizeof(game[0]); i++) {
+        if (!exists(game[i].path)) {
+            if (!missing) {
+                n += (size_t)snprintf(text + n, sizeof(text) - n, "Game files are missing on the SD card:\n");
+            }
+            missing = true;
+            n      += (size_t)snprintf(text + n, sizeof(text) - n, "  %s\n", game[i].what);
+        }
     }
-    if (!exists(RCT_GAME_DIR "/openrct2/g2.dat")) {
-        fatal("The files of OpenRCT2 are missing:\n" RCT_FOLDER "/openrct2\n\n"
-              "Make them with tools/make-data.py, as the README of this app says, and copy the result to the folder\n"
-              RCT_FOLDER);
+    if (missing) {
+        snprintf(text + n, sizeof(text) - n,
+                 "\nThey come from your own RollerCoaster Tycoon 2 (its folders Data, ObjData and Scenarios) or "
+                 "RollerCoaster Tycoon Classic (its folder Assets). The app has no game files of its own.\n"
+                 "The README says which file goes where:\nhttps://github.com/annejan/tanmatsu-rct");
+        fatal(text);
+    }
+    for (size_t i = 0; i < sizeof(engine) / sizeof(engine[0]); i++) {
+        if (!exists(engine[i].path)) {
+            if (!missing) {
+                n += (size_t)snprintf(text + n, sizeof(text) - n, "Files of OpenRCT2 are missing on the SD card:\n");
+            }
+            missing = true;
+            n      += (size_t)snprintf(text + n, sizeof(text) - n, "  %s\n", engine[i].what);
+        }
+    }
+    if (missing) {
+        snprintf(text + n, sizeof(text) - n,
+                 "\nCopy the content of the folder \"data\" of OpenRCT2 0.3.5.1 (any system's download) to the folder\n"
+                 RCT_FOLDER "/openrct2\non the SD card. The README says where to get it:\nhttps://github.com/annejan/tanmatsu-rct");
+        fatal(text);
     }
     mkdir(RCT_GAME_DIR "/user", 0777);
 }
@@ -190,10 +228,10 @@ static void heartbeat_task(void* arg) {
         rct_mix_stats_t m;
         rct_mix_stats(&m);
         ESP_LOGI(TAG,
-                 "alive: sound: peak %d of 32767 (%u cut off), channels %u, music files %u (lowest ring %d of %u frames, %u empty "
+                 "alive: sound: peak %d of 32767 (%u cut off), channels %u, music files %u (opened %u, used again %u; lowest ring %d of %u frames, %u empty "
                  "blocks), effects played %u, loaded %u, waited %u, kept %u bytes, refused %u; ms a second: mixing %.1f, "
                  "reading %.1f (longest step %u ms); reader's stack left %u",
-                 m.peak, m.clipped, m.channels, m.streams, m.lowest_fill == 0xffffffffu ? -1 : (int)m.lowest_fill, m.ring_frames,
+                 m.peak, m.clipped, m.channels, m.streams, m.streams_opened, m.streams_reused, m.lowest_fill == 0xffffffffu ? -1 : (int)m.lowest_fill, m.ring_frames,
                  m.underruns, m.effects_played, m.effects_loaded, m.effects_late, m.cache_bytes, m.refused,
                  (double)(m.mix_us / 1e3f / seconds), (double)(m.feed_us / 1e3f / seconds), m.feed_longest_us / 1000,
                  rct_audio_stack_left());
@@ -274,9 +312,34 @@ void rct_tanmatsu_start(rct_fatal_fn fatal_message) {
     }
 }
 
+// Set before rct_tanmatsu_quit(): the end is a start of this same app (the
+// launcher's choice of app stays in the RTC memory over esp_restart()).
+static volatile bool restart_self;
+
 static void restart_now(void* arg) {
     (void)arg;
+    if (restart_self) {
+        esp_restart();
+    }
     bsp_device_restart_to_launcher();
+}
+
+void rct_host_open_park(const char* path) {
+    ESP_LOGI(TAG, "Another park, by a restart of the app: %s", path);
+    FILE* f = fopen(RCT_GAME_DIR "/user/next.txt", "w");
+    if (f != NULL) {
+        fprintf(f, "%s\n", path);
+        fclose(f);
+    } else {
+        ESP_LOGE(TAG, "user/next.txt could not be written: the app will open what it opened last");
+    }
+#ifndef RCT_RELEASE
+    rct_autotest_carry();
+#endif
+    restart_self = true;
+    rct_tanmatsu_quit();
+    for (;;) {
+    }
 }
 
 void rct_tanmatsu_quit(void) {
@@ -287,7 +350,7 @@ void rct_tanmatsu_quit(void) {
         }
     }
     tpk_crashlog_pause(true);
-    ESP_LOGI(TAG, "Quitting to the launcher");
+    ESP_LOGI(TAG, "%s", restart_self ? "Starting the app again" : "Quitting to the launcher");
     // When a step below hangs, the badge still goes back.
     const esp_timer_create_args_t args  = {.callback = restart_now, .name = "rct-quit"};
     esp_timer_handle_t            timer = NULL;
@@ -311,6 +374,9 @@ void rct_tanmatsu_quit(void) {
     }
     tpk_sdlog_flush();
     tpk_sdlog_stop();
+    if (restart_self) {
+        esp_restart();
+    }
     bsp_device_restart_to_launcher();
     for (;;) {
         vTaskDelay(portMAX_DELAY);

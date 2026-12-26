@@ -76,6 +76,8 @@ typedef struct {
 typedef struct {
     // Written by the game's task, under the lock.
     uint8_t  used, closing;
+    uint8_t  parked;  // open and not played: kept for the next time this file is asked for
+    uint32_t park_stamp;
     int      loop;
     char     path[192];
     uint32_t seek_epoch;
@@ -310,13 +312,43 @@ static channel_t* channel_new(void) {
     return NULL;
 }
 
+// A music file that is stopped stays open for a while. The set-up of a
+// Vorbis decoder is the costly part (0.2 s of work, seconds of waiting
+// below the painters), and the game stops and starts a ride's music each
+// time the ride leaves and enters the view. PARKED_MOST of them are kept.
+#define PARKED_MOST 2
+
+static void stream_park(stream_t* s) {
+    if (!s->opened || s->failed) {
+        s->closing = 1;
+        return;
+    }
+    stream_t* oldest = NULL;
+    int       parked = 0;
+    for (int i = 0; i < STREAMS; i++) {
+        stream_t* o = &streams[i];
+        if (o->used && o->parked && !o->closing) {
+            parked++;
+            if (oldest == NULL || o->park_stamp < oldest->park_stamp) {
+                oldest = o;
+            }
+        }
+    }
+    if (parked >= PARKED_MOST) {
+        oldest->parked  = 0;
+        oldest->closing = 1;
+    }
+    s->parked     = 1;
+    s->park_stamp = ++clock_stamp;
+}
+
 static void channel_free(channel_t* c) {
     if (c->kind == KIND_EFFECT) {
         if (effects[c->source].users > 0) {
             effects[c->source].users--;
         }
     } else {
-        streams[c->source].closing = 1;
+        stream_park(&streams[c->source]);
     }
     c->state = CH_FREE;
 }
@@ -364,6 +396,28 @@ uint32_t rct_host_snd_file(const char* path, int loop) {
         known_missing = known_missing || missing[i] == hash;
     }
     stream_t* s = NULL;
+    // The same file, still open from the last time.
+    for (int i = 0; i < STREAMS && !known_missing; i++) {
+        stream_t* o = &streams[i];
+        if (o->used && o->parked && !o->closing && strcmp(o->path, path) == 0) {
+            channel_t* c = channel_new();
+            if (c != NULL) {
+                o->parked      = 0;
+                o->loop        = loop;
+                o->seek_offset = 0;
+                o->seek_epoch++;  // the reader empties the ring and starts at the file's begin
+                c->kind   = KIND_STREAM;
+                c->source = (int16_t)i;
+                c->loop   = loop;
+                c->group  = 1;
+                c->state  = CH_PLAY;
+                handle    = handle_of(c);
+                stats.streams_reused++;
+            }
+            rct_mix_unlock();
+            return handle;
+        }
+    }
     for (int i = 0; i < STREAMS && !known_missing; i++) {
         if (!streams[i].used) {
             s = &streams[i];
@@ -371,6 +425,18 @@ uint32_t rct_host_snd_file(const char* path, int loop) {
         }
     }
     if (s == NULL && !known_missing) {
+        // No place: one that only waits gives its place, for the game's next try.
+        stream_t* oldest = NULL;
+        for (int i = 0; i < STREAMS; i++) {
+            stream_t* o = &streams[i];
+            if (o->used && o->parked && !o->closing && (oldest == NULL || o->park_stamp < oldest->park_stamp)) {
+                oldest = o;
+            }
+        }
+        if (oldest != NULL) {
+            oldest->parked  = 0;
+            oldest->closing = 1;
+        }
         stats.refused++;
     }
     channel_t* c = s != NULL ? channel_new() : NULL;
@@ -821,7 +887,7 @@ static bool stream_feed(stream_t* s) {
         stream_close(s);
         return true;
     }
-    if (s->failed) {
+    if (s->failed || s->parked) {
         return false;
     }
     bool work = false;

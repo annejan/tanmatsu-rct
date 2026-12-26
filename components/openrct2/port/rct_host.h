@@ -34,6 +34,11 @@ typedef struct {
 // The next input event; false when there is none.
 bool rct_host_input(rct_input_t* out);
 
+// Another park: the app writes the path to user/next.txt and starts itself
+// again, with the memory in one piece as a park's load needs it. Does not
+// return.
+void rct_host_open_park(const char* path);
+
 // One line to the log on the card.
 void    rct_host_log(const char* line);
 int64_t rct_host_time_us(void);

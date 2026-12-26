@@ -40,6 +40,7 @@ typedef struct {
     unsigned channels;          // in use now
     unsigned streams;           // music files open now
     unsigned streams_opened;    // since the start
+    unsigned streams_reused;    // a file that was still open from the time before, since the start
     unsigned underruns;         // blocks in which a music file had no data, since the start
     unsigned lowest_fill;       // the lowest fill of a music ring in frames since the last call (0xffffffff: no music played)
     unsigned ring_frames;       // the size of a music ring

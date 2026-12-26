@@ -16,6 +16,10 @@ void rct_input_inject(const rct_input_t* item);
 
 // Back to the launcher on a task of its own (the power button's second press).
 void rct_leave_now(void);
+// Debug builds: the rest of the time limit goes along over a restart of the
+// app for another park; true in main when this start is such a restart.
+void rct_autotest_carry(void);
+bool rct_autotest_carried(void);
 
 // Loads the engine from `path` into the plugin area and runs its
 // constructors. On failure: false, with a text for the player in `error`.

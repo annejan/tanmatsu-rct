@@ -229,7 +229,15 @@ static void script_task(void* arg) {
 }
 
 void rct_script_load(void) {
-    FILE* f = fopen(RCT_GAME_DIR "/script.txt", "r");
+    // script.txt, or else script2.txt and then script3.txt: a test that
+    // changes the park goes on in the next file after the app's restart.
+    static const char* const names[] = {RCT_GAME_DIR "/script.txt", RCT_GAME_DIR "/script2.txt", RCT_GAME_DIR "/script3.txt"};
+    const char*              name    = NULL;
+    FILE*                    f       = NULL;
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]) && f == NULL; i++) {
+        name = names[i];
+        f    = fopen(name, "r");
+    }
     if (f == NULL) {
         return;
     }
@@ -240,7 +248,8 @@ void rct_script_load(void) {
     }
     fclose(f);
     remove(RCT_GAME_DIR "/script.done");
-    rename(RCT_GAME_DIR "/script.txt", RCT_GAME_DIR "/script.done");
+    rename(name, RCT_GAME_DIR "/script.done");
+    ESP_LOGI(TAG, "%s", name);
     engine_lock = xSemaphoreCreateMutex();
     if (script == NULL || engine_lock == NULL
         || xTaskCreatePinnedToCore(script_task, "rct-script", 6144, NULL, 5, NULL, 1) != pdPASS) {

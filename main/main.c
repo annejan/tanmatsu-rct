@@ -122,6 +122,11 @@ void app_main(void) {
     mkdir(RCT_GAME_DIR, 0777);
 #ifndef RCT_RELEASE
     // No serial console on the Tanmatsu: the log goes to the card.
+    if (rct_autotest_carried()) {
+        // A start for another park: the log of two starts ago stays too.
+        remove(RCT_GAME_DIR "/rct-log.old2.txt");
+        rename(RCT_GAME_DIR "/rct-log.old.txt", RCT_GAME_DIR "/rct-log.old2.txt");
+    }
     tpk_sdlog_start(RCT_GAME_DIR "/rct-log.txt", RCT_GAME_DIR "/rct-log.old.txt");
 #endif
     esp_log_level_set("BADGE_HID_HOST", ESP_LOG_WARN);
