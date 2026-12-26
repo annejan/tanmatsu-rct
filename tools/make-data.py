@@ -9,7 +9,7 @@
 All of RollerCoaster Tycoon Classic's Assets is 357 MB, and over badgelink a
 megabyte takes 15 seconds. A park needs a tenth of it. files.txt is the list
 of the files that the PC build of this port opened while it loaded the park
-and drew it once (tools/host/files-of-park.sh makes it). This tool sorts
+and drew it once (made with strace on the PC build: the paths it opened). This tool sorts
 those files into the folders that OpenRCT2 0.3.5.1 looks in and writes them
 as rct-1.tgz, rct-2.tgz, ... of at most --part-mb megabytes each. Copy the
 archives to /sd/rct; the app unpacks them at its next start.

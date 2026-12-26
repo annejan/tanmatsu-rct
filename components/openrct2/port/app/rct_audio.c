@@ -26,6 +26,8 @@
 static const char TAG[] = "rct-audio";
 
 #define VOLUME_FILE  RCT_GAME_DIR "/user/volume.txt"
+#define FEEDER_PRIORITY       4
+#define FEEDER_PRIORITY_SHORT 6
 #define FEEDER_STACK (32 * 1024)  // stb_vorbis keeps its work buffers on the stack
 #define EFFECT_CACHE (2 * 1024 * 1024)
 
@@ -106,6 +108,17 @@ static void fill(int16_t* samples, int frames) {
         samples += 4 * n;
         frames  -= 2 * n;
     }
+    // The reader runs below the painters, so that the set-up of a decoder
+    // (0.2 s) does not hold a picture. While the park scrolls the painters
+    // take both cores, and the music ran dry: the reader goes above them for
+    // as long as a file that plays is short of data.
+    static bool        boosted;
+    const bool         want   = rct_mix_hungry();
+    const TaskHandle_t reader = feeder;
+    if (reader != NULL && want != boosted) {
+        vTaskPrioritySet(reader, want ? FEEDER_PRIORITY_SHORT : FEEDER_PRIORITY);
+        boosted = want;
+    }
 }
 
 static void feeder_task(void* arg) {
@@ -174,7 +187,7 @@ void rct_audio_start(void) {
     // Below the game (5, core 0) and the second painter (5, core 1), on the
     // core that has time: with priority 6 on core 1 the decoding of one long
     // effect held a picture up for 0.2 s. A music file has 0.74 s in its ring.
-    if (xTaskCreatePinnedToCoreWithCaps(feeder_task, "rct-sound", FEEDER_STACK, NULL, 4, &handle, tskNO_AFFINITY,
+    if (xTaskCreatePinnedToCoreWithCaps(feeder_task, "rct-sound", FEEDER_STACK, NULL, FEEDER_PRIORITY, &handle, tskNO_AFFINITY,
                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
         ESP_LOGE(TAG, "The task that reads the sound files did not start: no sound");
         rct_mix_close();

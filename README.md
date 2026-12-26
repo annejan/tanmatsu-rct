@@ -4,20 +4,27 @@ RollerCoaster Tycoon 2 (Chris Sawyer, 2002) on the [Tanmatsu](https://tanmatsu.c
 PSRAM, 800x480), with [OpenRCT2](https://github.com/OpenRCT2/OpenRCT2) 0.3.5.1: the last release that has the
 original game's limits and its park file.
 
-Status of 0.1.0, measured on the badge with the scenario Forest Frontiers of RollerCoaster Tycoon Classic:
+Status of 0.1.0, measured on the badge with the scenarios Forest Frontiers and Bumbly Beach of
+RollerCoaster Tycoon Classic:
 
-- The park loads in 20 seconds (the first start of a data set takes about 3 minutes once) and runs at the
-  game's full speed of 40 updates a second, with 36 pictures a second while the view stands still.
-- While the view scrolls: 20 to 30 pictures a second.
+- A park loads in 20 to 30 seconds (the first start of a data set takes about 3 minutes once) and runs
+  at the game's full speed of 40 updates a second, with 36 pictures a second in a quiet park while the
+  view stands still.
+- While the view scrolls: 23 to 31 pictures a second in Forest Frontiers; 10 to 28 in Bumbly Beach with
+  250 guests and four rides.
+- Sound effects, ride music, the crowd and the title music, from RollerCoaster Tycoon Classic's `.ogg`
+  files or RollerCoaster Tycoon 1 and 2's `css*.dat`. The log shows the mix; **no person has heard it
+  yet**.
 - A person played it with the keyboard and a USB mouse: built a path and the start of a ride, and left
-  cleanly. A test script placed a path, saved the park and loaded it again.
-- **No sound.**
-- Not tested: the title screen and the scenario list (the app opens one park, see below), the windows to
-  load and save by hand, a park with many guests, any park but Forest Frontiers on the badge, the game's
-  full data set on the card, RollerCoaster Tycoon 2's own files (the tests used RollerCoaster Tycoon
-  Classic).
-- A larger park may not fit: Forest Frontiers leaves 7.7 MB of memory free, and the largest ready-made
-  park needs 30 MB on a PC. An autosave pauses the game for 3 seconds.
+  cleanly. Test scripts placed a path, saved a park and loaded it again, and ran Bumbly Beach for 28
+  minutes with scrolling and music without a fault.
+- The app opens one park, the one that `start.txt` names. The game's own "New Game" and "Load Game"
+  windows open, but a second park does not fit in the memory beside the first: the load fails and the
+  game shows its title screen. Leave with the power button and name the park in `start.txt`.
+- Not tested: a park larger than Bumbly Beach on the badge, the game's full data set on the card,
+  RollerCoaster Tycoon 2's own files (the tests used RollerCoaster Tycoon Classic).
+- A larger park may not fit: Bumbly Beach leaves 6.5 MB of memory free, a save needs 5 MB of it, and the
+  largest ready-made park needs 30 MB on a PC. An autosave pauses the game for 3 seconds.
 
 ## Game data
 
@@ -27,6 +34,7 @@ This repository and the app do not include game data. You need your own copy of 
 
 ```
 /sd/rct/Data/g1.dat              the game's sprites
+/sd/rct/Data/css*.dat, *.ogg     the game's sound: optional, the game is silent without it
 /sd/rct/ObjData/                 the game's objects (*.DAT, or *.pob of RollerCoaster Tycoon Classic)
 /sd/rct/Scenarios/               the parks (*.SC6, or *.sea of RollerCoaster Tycoon Classic)
 /sd/rct/openrct2/                the folder "data" of OpenRCT2 0.3.5.1: g2.dat, language/, object/
@@ -35,10 +43,13 @@ This repository and the app do not include game data. You need your own copy of 
 ```
 
 - **RollerCoaster Tycoon 2** (GOG, Steam or the CD): copy `Data/g1.dat`, the folder `ObjData` and the
-  folder `Scenarios` from the game's folder.
+  folder `Scenarios` from the game's folder. For sound, copy `Data/css1.dat` (the effects) and the
+  other `Data/css*.dat` (the music; about 60 MB in all) too. These files were not tried; RollerCoaster Tycoon 1's,
+  which have the same form, were read on a PC.
 - **RollerCoaster Tycoon Classic** (GOG or Steam) keeps everything in one folder `Assets`: copy `g1.dat`
-  to `Data`, the `.pob` files to `ObjData` and the `.sea` files to `Scenarios`. This is the edition that
-  was tested.
+  to `Data`, the `.pob` files to `ObjData` and the `.sea` files to `Scenarios`. For sound, copy the
+  110 `.ogg` files to `Data` (50 MB; the 66 that are not named `css…` are the effects, 1 MB). This is
+  the edition that was tested.
 - **OpenRCT2's data folder**: take the folder `data` from the
   [release v0.3.5.1 of OpenRCT2](https://github.com/OpenRCT2/OpenRCT2/releases/tag/v0.3.5.1) for any
   system and copy its content to `/sd/rct/openrct2`.
@@ -67,7 +78,8 @@ The first time a park's objects are used, the app writes their sprites to
 | arrow keys | scroll the view |
 | Fn + F1 to F6 | F7 to F12 |
 | the other keys | the game's own shortcuts |
-| power button | ends the game and goes back to the launcher; a second press leaves at once |
+| volume keys | the speaker's volume, kept in `/sd/rct/user/volume.txt` |
+| power button | ends the game and goes back to the launcher (the game asks to save a changed park first); a second press leaves at once |
 
 ## Building
 
@@ -100,6 +112,9 @@ everything and room for 3.2 MB of app. So:
 - **Sprite pixels stay on the card.** Only the index of the 29,357 sprites of `g1.dat` and of the park's
   objects is in memory; pixels are read into a cache of 2 MB when a sprite is drawn
   (`components/openrct2/port/overlay/src/openrct2/drawing/rct_store.h`).
+- **The sound is mixed in the app.** The engine's mixer is part of its SDL front end, which the port
+  does not have. The app has its own (`components/openrct2/port/app/rct_mixer.c`): effects from a cache
+  of 2 MB, up to six music files streamed from the card, Ogg Vorbis with stb_vorbis.
 - **Two cores paint.** A view is painted in columns; the game's task and a helper on the other core take
   them in turn (`components/openrct2/port/overlay/src/openrct2/core/rct_pair.h`).
 - **Upstream is unchanged.** `components/openrct2/OpenRCT2` is a git submodule at the release tag;
@@ -115,6 +130,7 @@ verified.
 | OpenRCT2 0.3.5.1 and the files compiled into it (`port/overlay`, `patch_engine.py`) | GPL-3.0-only |
 | The app and the tools | GPL-3.0-or-later; some files GPL-2.0-or-later, MIT, Zlib or CC0-1.0 (their first lines say) |
 | zlib, the SDL headers | Zlib |
+| stb_vorbis | MIT OR Unlicense |
 | JSON for Modern C++, `filesystem.hpp` | MIT |
 | tanmatsu-port-kit | MIT, BSD-2-Clause, Unlicense OR CC0-1.0 |
 | ESP-IDF, the C and C++ libraries, badge-bsp (linked in) | Apache-2.0, BSD licences, ISC, GPL-3.0-or-later with the GCC exception, MIT |

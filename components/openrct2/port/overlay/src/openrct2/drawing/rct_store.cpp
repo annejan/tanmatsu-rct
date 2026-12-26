@@ -141,8 +141,9 @@ namespace
     void Fail(const char* what)
     {
 #ifdef RCT_TANMATSU
-        rct_host_log("rct_store:");
-        rct_host_log(what);
+        char line[96];
+        snprintf(line, sizeof(line), "rct_store: %s", what);
+        rct_host_log(line);
 #endif
         fprintf(stderr, "rct_store: %s\n", what);
         abort();
@@ -418,9 +419,25 @@ namespace
         // decoded, which is when memory is shortest, nothing is drawn.
         if (_ring == nullptr)
         {
-            _ring = static_cast<uint8_t*>(RCT_STORE_ALLOC(_ringSize));
+            // A park that is opened from inside a game leaves the memory in
+            // pieces: a smaller cache then, which is slower but draws the
+            // same (the test with a ring of 64 KB).
+            static uint32_t wanted;
+            if (wanted == 0)
+                wanted = _ringSize;
+            for (_ringSize = wanted;; _ringSize -= 256u * 1024u)
+            {
+                _ring = static_cast<uint8_t*>(RCT_STORE_ALLOC(_ringSize));
+                if (_ring != nullptr || _ringSize < 768u * 1024u)
+                    break;
+            }
             if (_ring == nullptr)
                 Fail("no memory for the cache");
+            _stats.cacheBytes = _ringSize;
+#ifdef RCT_TANMATSU
+            if (_ringSize != wanted)
+                rct_host_log("rct_store: a smaller sprite cache, the memory is in pieces");
+#endif
         }
         Entry& e = _entries[index];
         if (e.length == 0)

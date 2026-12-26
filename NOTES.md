@@ -5,8 +5,10 @@ in 19.8 s (141.6 s before the cuts) and runs the game at its 40 updates a second
 scrolls, at 23 to 31 pictures a second then (12 to 24 before the work of "Scrolling made faster"), with
 7.7 MB of PSRAM free. The owner played it with the keyboard and a USB mouse (a path, the start of a ride,
 a clean exit) and saw the faster scrolling. A script placed a path tile, saved the park and loaded it
-again. There is no sound, the app opens one park without a scenario list, and the card holds the data of
-one park. Release 0.1.0 is prepared locally, not published. The numbers of the scouts are in SCOUT.md.
+again. Sound effects and ride music are mixed (no person heard them yet). A soak of 28 minutes in Bumbly
+Beach (250 guests, 4 rides) ran without a fault and found three that are fixed. The app still opens one
+park, the one of `start.txt`: the scenario list opens, but a second park does not fit beside the first.
+The card holds the data of two parks. Release 0.1.0 is prepared locally, not published. The numbers of the scouts are in SCOUT.md.
 
 ## The human's answers
 
@@ -247,6 +249,105 @@ threads together. One thread held up for milliseconds while the other loads that
 card speed, but nothing enforces it. Upstream's own picture is not the same at every draw (a line at the
 map's edge in Diamond Heights).
 
+## Sound, the scenario list and a soak in a busy park (2026-12-26)
+
+**What plays.** Sound effects, ride music (up to six files at once, volume and place by distance as the
+engine asks), the crowd, rain and the title music. Heard by nobody: the proof is the digital peak in the
+log and a 1 kHz test tone that the host's microphone found (below).
+
+**How.** Upstream's mixer is in openrct2-ui (SDL, speexdsp). The port's mixer is in the app, in C
+(`port/app/rct_mixer.c`), so the plugin did not grow for it (32 bytes); the plugin has thin calls
+(`port/plugin/rct_sound.cpp`). Three tasks: the game asks and never waits for the card; the codec's task
+(port kit `tpk_audio`, core 1, 44,100 Hz) mixes at 22,050 Hz and doubles; a reader task opens and decodes
+music into a ring of 16,384 frames a file and loads effects into a cache of 2 MB. The reader has priority 4,
+below the painters, and goes to 6 only while a file that plays has less than a third of its ring.
+RollerCoaster Tycoon Classic has Ogg Vorbis files (`css4.ogg`, `CLIMB4.ogg`), RollerCoaster Tycoon 2 and 1
+have `css1.dat` and WAV files named `css*.dat`: the mixer reads both (stb_vorbis for the first).
+
+**Checked on the PC.** `tools/host/mixer-test.sh`: the mixer (with ASan and UBSan) against a second mixer
+in Python that follows upstream's rules, two scenes (Classic's .ogg, RCT1's `css1.dat` and WAV), cache of
+2 MB and 100 KB: the largest difference is 5.0 of 32,768. Upstream's own SDL mixer was not built (no
+speexdsp on this machine), and 0.3.5.1 does not read Classic's .ogg at all. RollerCoaster Tycoon 2's own
+`css*.dat` were not tried (the owner has Classic and RCT1): the format is the one of RCT1's files.
+
+**Measured on the badge** (debug app, engine as released; logs in `host/badge/snd*-log.txt`):
+
+| What | Number |
+|---|---|
+| Scroll in Forest Frontiers, sound running but silent (run snd4) | 27.6 23.1 30.7 23.2 25.4 pictures/s (before sound: 27.8 23.4 30.7 23.6 25.6) |
+| The same path with one music file and looping rain (run snd3, another start view) | 25.6 25.1 20.6 25.3 21.2, against 26.6 25.9 20.3 26.6 22.1 without in that run: 1 picture/s less |
+| The mixer's time on core 1 | 2.8 ms a second with nothing playing, 5.5 with the park's own sounds, 12 to 18 with music and effects |
+| The reader's time | wall time, not CPU time (it is the lowest task): 150 to 250 ms a second for one Vorbis file. PC: 9 M instructions a second a file (callgrind) |
+| Memory | PSRAM free at the first picture 7.74 MB (7.9 before sound); the effect cache grows to 2 MB at most (1.06 MB after 3 minutes in Bumbly Beach) |
+| Internal memory free | 276 KB (311 KB before) |
+| A music ring's lowest fill while Forest Frontiers scrolls | 14,081 to 14,849 of 16,384 frames |
+| The same in Bumbly Beach (240 guests, 4 rides with music), reader at priority 4 only (the soak) | ran dry: 6,983 empty blocks in 28 minutes |
+| The same with the reader going to priority 6 when short (run snd8, 6 scroll rounds) | 2,048 to 6,656 frames, no empty block after the first 12 s (87 in those) |
+| Digital peak | 32,767 |
+
+**The microphone.** At volume 20 % and 45 % the host microphone showed no difference between the game's
+sound and the room, in level or in the 450 to 3,000 Hz band. A 1 kHz tone from the debug build (script
+word `tone`) at 35 %, 2 s on and 2 s off, gave no clear rhythm either: the 1 kHz bin stood 12 to 18 dB
+above the median of the band in every half second, on and off (`listen-20261226-041539-86b3.wav`; the
+recording may have started late). So sound from the speaker is NOT proven. It was night at the owner's;
+no louder test was made.
+
+**The scenario list and the windows** (by scripted mouse, runs snd3 to snd7):
+
+- The file menu opens; "New Game" opens the scenario list with the parks of the card; a click on a park
+  starts its load. "Load Game" asks "Save this before loading?" and then opens the load window with
+  `autosave/` and the saved parks.
+- **A park opened from inside a running park does not fit.** It fails with `std::bad_alloc` and the game
+  goes to the title screen (no crash). Three faults on the way were fixed: a 2.56 MB buffer of the map's
+  decoder (now one pass without a buffer), upstream's refusal of a chunk that fills its destination
+  exactly (it cost a second 2.56 MB block), and the sprite cache that gave up when 2 MB in one piece was
+  not there (it takes less now). What is left: the load needs about 4 MB more than at the start of the
+  app, where the heap is in one piece; the allocation that failed last was 1.19 MB (the new park's tile
+  elements) with 1.36 MB free.
+- The title screen works: it came up after the failed load, with its menu and the title music
+  (`css17.ogg`), 6.7 MB free. Whether a park opens from there was not tried.
+- "Quit to menu" with "Don't Save" ends the app (run snd4). The power button opens the same question
+  when the park changed.
+- So `start.txt` is still the way to choose a park. The next step that would end this: restart the engine
+  for a park that is asked for from inside a game (write the path, unload the plugin, start again).
+
+**The soak** (run `soak2`, 2026-12-26 04:50 to 05:20): Bumbly Beach from `start.txt`, music on for its 4
+rides, two painters, a scroll round of 4 x 60 steps every 31 s, volume 15 %, 1,703 s until the time limit.
+
+- No fault, a clean exit. 227 to 275 guests, 2 game months, 54 scroll rounds.
+- 13.1 to 28.7 pictures a second in the 10 s lines (middle 19.9), 36.1 game updates a second at the
+  lowest (40 is full speed). The longest gap 365 ms (an autosave that failed, see below).
+- Scroll, pictures a second, lowest / middle / highest of 54: right 9.5 / 10.0 / 10.5 (the row with the
+  rides and the crowd: 75 ms of engine drawing a picture), down 17.0 / 21.0 / 24.1, left 22.3 / 28.0 /
+  28.6, up 11.3 / 12.8 / 14.0. A busy park scrolls at half of Forest Frontiers' rate.
+- PSRAM free 5.4 to 6.9 MB, the same at the end as at the start; internal 276 KB; stack left: game
+  248,696 bytes, second painter 63,136.
+- The sprite cache: 1,047 misses after the first scroll round and 1,590 after 7 minutes (12 rounds): the
+  park's sprites stay in the 2 MB.
+- It found three faults, all fixed after it and checked in run snd8 (3 minutes, same park):
+  1. "no free file descriptors", 13 times: the card was mounted for 8 open files; music needs up to 6
+     beside the engine's. Now 20. None in snd8.
+  2. The music ran dry while the view scrolled (the reader was below the painters, which take both
+     cores in a busy park). Now the reader goes above them while a ring is short. None in snd8 after
+     the start.
+  3. **Every autosave failed** (5 of 5, "Unable to save park: std::bad_alloc"): a save takes 4.7 MB and
+     then 1.12 MB in one piece, with 6.4 MB free. The sprite cache is now given back for the time of a
+     save. In snd8 a save by script took 3.1 s and worked; 1.65 MB was free at the lowest. A park larger
+     than Bumbly Beach may still fail to save: not tried.
+- The sprite cache's pins (the head of the ring goes around the last four sprites that the other thread
+  took) were in the build. On the PC a ring of 64 KB with two threads gives 1,692 wrong pixels without
+  them and none with them; on the badge they have no counter in the log.
+- Open: 34 sounds were refused in the first second of a park (no free channel or file; the number did
+  not grow later in snd8, it grew to 716 in the soak with the file-handle fault). The start of a ride's
+  music can come up to 3 s late while the view scrolls (the set-up of a decoder at low priority).
+
+**On the badge now**: the release app (12 AppFS pages, 770,336 bytes, crc32 0xc69030d4) and its `rct.plg`
+(5,326,528 bytes) in `/sd/rct` and `/sd/apps/com.annejan.rct`. This pair was built after run snd8 from the
+same source and was not run. `start.txt` names Bumbly Beach; the volume file says 15 %. The same two files
+are in the hand-over folder `~/Projects/tanmatsu-rct-store/com.annejan.rct/` (sha256 6b594a62… and
+24e5d58e…); they were built before this commit, so the build's name in them ends in `-dirty`. The
+owner's CI builds the pair that is published.
+
 ## Release 0.1.0, prepared (2026-12-26)
 
 Not published: no remote, no push, no tag. The hand-over is `~/Projects/tanmatsu-rct-store/` (the store
@@ -278,7 +379,10 @@ entry, release notes, pull request text, and `OWNER-COMMANDS.md` with the comman
 - A saved park is read by upstream's PC build with the same picture (`tools/host/save-test.sh`, Forest
   Frontiers and Megaworld Park, PC only). The original game did not read one.
 - A park with guests and rides in it: the update time (1.1 ms now) and the entity memory will be higher.
-- Sound: there is none (a dummy audio context).
+- Sound from the speaker: no person heard it and the microphone did not prove it; the log shows the
+  mixer's output only. RollerCoaster Tycoon 2's own `css*.dat` files.
+- The release pair that is on the badge since 2026-12-26 05:40 (built after the last test run).
+- A park opened from the title screen; a save in a park larger than Bumbly Beach.
 - Larger parks. Megaworld Park needs 30 MB of heap on the PC with a 4 MB cache; it will not load.
 - A session longer than 10 minutes, and a pack file with the objects of many parks (on the PC three parks
   give 66.4 MB of pack and 3.9 MB of list; the list is read whole at each start).
@@ -294,8 +398,9 @@ entry, release notes, pull request text, and `OWNER-COMMANDS.md` with the comman
    only the rectangles that the engine drew, or let the PPA do it); the rest of the engine at `-O2` where
    the area allows (the plugin has 202 KB of room; the area can grow, 7.7 MB of PSRAM is free); a strip
    split in rows for a vertical strip of one or two columns.
-3. A title screen and scenario list that work, a save and load window that fits the keys.
-4. Sound (`css1.dat` effects first), the full data set on the card, a park with guests.
+3. A park chosen from the scenario list or the load window: restart the engine for it (the load does not
+   fit beside a running park; "Sound, the scenario list and a soak").
+4. The full data set on the card; a busy park's scrolling (10 pictures a second across the rides).
 
 ## Lessons for the skill
 
@@ -476,6 +581,52 @@ entry, release notes, pull request text, and `OWNER-COMMANDS.md` with the comman
   `USBError: [Errno 16] Resource busy`, for all sessions. `lsof /dev/bus/usb/<bus>/<dev>` names the
   holder. Source: this session, 2026-12-26. Badge: yes. Belongs: shared-badge.md, faults.
 
+- A mixer in the app, not in the engine plugin, costs the plugin almost nothing: the engine keeps a
+  number as its channel "pointer" and calls a dozen C functions of the app. RCT2: effects, six streamed
+  music files and Vorbis added 32 bytes to a plugin area that had 200 KB left; the app grew by 49 KB.
+  Source: `port/app/rct_mixer.c`, `port/plugin/rct_sound.cpp`, commit `fa387a2`. Badge: yes. Belongs:
+  audio.md, with the plugin pattern.
+- The task that reads and decodes music from the card must be below the game's painters, and go above
+  them only while a ring is short. At priority 6 on the painter's core the set-up of one Vorbis decoder
+  held a picture for 0.2 s; at priority 4 the music ran dry in a busy park (6,983 empty blocks in 28
+  minutes); with `vTaskPrioritySet` from the codec's callback when a playing file has under a third of
+  its ring, none. Source: `port/app/rct_audio.c` (`fill`), runs soak2 and snd8. Badge: yes. Belongs:
+  audio.md, "Never read the SD card on the audio task".
+- Count the files that can be open at once before the first busy scene: `bsp_storage_mount_advanced()`
+  takes `max_files`, a sibling's value of 8 was copied, and six music files beside the engine's gave
+  "vfs_fat: open: no free file descriptors" only in a park with four rides in sight. Source:
+  `main/main.c` (`MAX_FILES`), run soak2. Badge: yes. Belongs: tanmatsu skill, SD card; port-game
+  audio.md.
+- A soak must be in a busy scene with the periodic work of the game in it. Ten minutes in an empty park
+  passed; 28 minutes in a park with guests found that every autosave failed for lack of memory, that
+  file handles ran out and that the music ran dry. Grep the soak's log for the engine's own error lines,
+  not only for a crash. Source: run soak2 (`Unable to save park`). Badge: yes. Belongs: SKILL.md, soak.
+- A cache that is only a cache must give its memory back for a save or a load, and must take less when
+  the heap is in pieces instead of ending the game. Source: `rct_store.cpp` (`rct_store_rest`, the ring's
+  size), `patch_engine.py` (S6Exporter). Badge: yes (a save went from failing to 3.1 s). Belongs:
+  memory.md.
+- A second load in the same run is a different memory test than the first: the heap is in pieces and the
+  old state is still there. RCT2 loads a park in 5.5 MB at the start and fails with 9.7 MB free from
+  inside a park. Test "open another game" before promising a menu. Source: runs snd3 to snd7. Badge:
+  yes. Belongs: choosing.md or memory.md.
+- A decoder that writes its first step to a buffer of the worst-case size can often run both steps in
+  one pass. RCT2's RLE + repeat chunk needed 2.56 MB between the steps; an iterator that hands out the
+  first step's bytes removed it, and the PC's pixel comparison showed the same parks. Source:
+  `patch_engine.py` (`RleBytes`), commit `6ba0773`. Badge: yes. Belongs: memory.md.
+- stb_vorbis computes its window and transform tables with `sin` and `cos` in double, which is software
+  on the P4: `#define sin(x) sinf((float)(x))` (and `cos`) before the implementation is included. Source:
+  `port/app/rct_vorbis.c`. Badge: yes (not timed apart). Belongs: audio.md, stb_vorbis.
+- The host microphone did not tell the game's sound from the room at volume 20, 35 or 45 %, by level, by
+  band or with a 1 kHz tone. A proof by microphone needs a volume that a sleeping house does not allow:
+  plan it for the day, and report the digital peak as what it is. Source: runs snd1 to snd3. Badge: yes.
+  Belongs: SKILL.md, proof of sound.
+- A scripted scroll must take one step for each drawn picture. The engine asked for input more often
+  than it drew when nothing changed, 60 steps were gone in 17 ms, and every later number was measured on
+  another path. Print the view's place before and after a block. Source: `rct_engine.cpp` (`scrollRun`),
+  runs snd1 to snd4. Badge: yes. Belongs: SKILL.md, measuring.
+- A test file on the card that the app removes after use must be uploaded for every run: one slot went
+  by with no script. Source: run snd6. Badge: yes. Belongs: SKILL.md, badge slots.
+
 ## Open questions for the owner
 
 - The data on the card is the set for one park (Forest Frontiers, 36.5 MB of 357 MB). The whole `Assets`
@@ -490,7 +641,11 @@ entry, release notes, pull request text, and `OWNER-COMMANDS.md` with the comman
   licence I did not establish, so 0.1.0 passes none of it on. Worth a look before the next release.
 - Scrolling: answered and done ("Scrolling made faster").
 - The engine saves the park by itself every 5 minutes (a gap of 3 s). Keep it, make it rarer, or off?
-- Sound: RCT2's `css*.dat` are 60 MB of music and effects. Effects only first?
+- Sound: done. The volume was left at 15 % for the night; the volume keys change it and it is kept. Is
+  the mix right by ear (music against effects, the crowd)? Nobody heard it.
+- `start.txt` on the badge names Bumbly Beach now (rides, guests, music). Forest Frontiers is one line
+  away. Should "New Game" in the menu restart the engine for the chosen park (the next step), or is
+  `start.txt` enough for a first release?
 - A park larger than Forest Frontiers may not fit (7.9 MB is free with this one; Megaworld Park needs
   about 13 MB more on the PC). Is "the small and middle parks" enough?
 - The name in the launcher is "RollerCoaster Tycoon 2", the slug `com.annejan.rct`. The data is RCT

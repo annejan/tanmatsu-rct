@@ -52,6 +52,10 @@ typedef struct {
 } rct_mix_stats_t;
 void rct_mix_stats(rct_mix_stats_t* out);
 
+// True while a music file that plays is short of data: the platform lets the
+// task that calls rct_mix_feed() go before the game then.
+bool rct_mix_hungry(void);
+
 // Set by the platform: one line for the log.
 extern void (*rct_mix_log)(const char* line);
 

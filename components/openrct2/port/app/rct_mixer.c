@@ -96,6 +96,15 @@ typedef struct {
     uint32_t          frac;
 } stream_t;
 
+// A music file that plays has less than a third of its ring: the reader is
+// behind. Over when every file has half a ring again.
+static bool          any_low, all_high;
+static volatile bool hungry;
+
+bool rct_mix_hungry(void) {
+    return hungry;
+}
+
 static channel_t channels[CHANNELS];
 static effect_t  effects[EFFECTS];
 static stream_t  streams[STREAMS];
@@ -559,6 +568,14 @@ static bool mix_stream(channel_t* c, stream_t* s, int frames, int l0, int r0, in
     if (s->started && !eof && avail < stats.lowest_fill) {
         stats.lowest_fill = avail;
     }
+    if (!eof) {
+        if (avail < RING_FRAMES / 3) {
+            any_low = true;
+        }
+        if (avail < RING_FRAMES / 2) {
+            all_high = false;
+        }
+    }
     for (int i = 0; i < frames; i++) {
         if (k + 1 >= avail) {
             if (eof && k >= avail) {
@@ -601,6 +618,8 @@ void rct_mix_render(int16_t* out, int frames) {
         return;
     }
     const int64_t t0 = rct_host_time_us();
+    any_low  = false;
+    all_high = true;
     memset(acc, 0, sizeof(acc[0]) * 2 * (size_t)frames);
     if (ready) {
         rct_mix_lock();
@@ -664,6 +683,11 @@ void rct_mix_render(int16_t* out, int frames) {
             peak = size > 32767 ? 32767 : size;
         }
         out[i] = (int16_t)v;
+    }
+    if (any_low) {
+        hungry = true;
+    } else if (all_high) {
+        hungry = false;
     }
     stats.peak    = peak;
     stats.mix_us += (unsigned)(rct_host_time_us() - t0);

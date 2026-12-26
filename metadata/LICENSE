@@ -20,7 +20,8 @@ licence. All of them allow this combination.
    it: components/openrct2/patch_engine.py and port/overlay have every
    change. Of its src/thirdparty folder the build uses filesystem.hpp,
    copyright (c) 2018 Steffen Schuemann, under the MIT licence. It does not
-   build the scripting, network, OpenGL and sound parts.
+   build the scripting, network and OpenGL parts, nor the engine's own
+   sound mixer (the app has one, port/app/rct_mixer.c).
 
 2. zlib (components/openrct2/zlib, a git submodule) is copyright (C)
    1995-2022 Jean-loup Gailly and Mark Adler, under the zlib licence.
@@ -31,6 +32,11 @@ licence. All of them allow this combination.
 4. SDL 2 (components/openrct2/SDL, a git submodule) is copyright (C)
    1997-2025 Sam Lantinga, under the zlib licence. Only its header files
    are used (key codes and the event record).
+
+4a. stb_vorbis 1.25 (components/openrct2/stb/stb_vorbis.c) is
+   copyright (c) 2007-2024 Sean Barrett and the stb_vorbis contributors,
+   under the MIT licence or in the public domain (Unlicense), as you choose.
+   It decodes the sound files of RollerCoaster Tycoon Classic.
 
 5. tanmatsu-port-kit (port-kit, a git submodule) is copyright (c) 2026 Anne
    Jan Brouwer. Its USB input part (tpk_badge_hid) is also copyright (c)

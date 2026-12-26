@@ -30,9 +30,10 @@
 
 static const char TAG[] = "main";
 
-// The engine has 3 files open at most and one folder that it lists. The log
-// and the music come on top (docs/scout/platform.md, 7).
-#define MAX_FILES 8
+// The engine has 3 files open at most and one folder that it lists; the log,
+// the sprite pack, six music files and one sound effect come on top. With 8
+// a park with four rides in sight had "no free file descriptors".
+#define MAX_FILES 20
 
 // A debug build must not wait for a player who is not there: the badge would
 // stay out of reach of badgelink.

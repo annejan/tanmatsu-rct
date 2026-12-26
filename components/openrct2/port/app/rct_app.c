@@ -48,6 +48,10 @@ static uint32_t     frame_tick_us, frame_draw_us, frame_count, frame_updates;
 
 void rct_host_log(const char* line) {
     ESP_LOGI("openrct2", "%s", line);
+    // The sprite store says this before it gives up: the line must reach the card.
+    if (strncmp(line, "rct_store:", 10) == 0) {
+        tpk_sdlog_flush();
+    }
 }
 
 int64_t rct_host_time_us(void) {

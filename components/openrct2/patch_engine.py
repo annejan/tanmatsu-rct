@@ -525,7 +525,11 @@ static size_t RleRepeatSize(const uint8_t* src, size_t srcLength)
         ("""                _objectManager->LoadObjects(result.RequiredObjects);
                 parkImporter->Import();
                 gScenarioSavePath = path;
-""", """                _objectManager->LoadObjects(result.RequiredObjects);
+""", """                // The objects of the park that is left go first: upstream loads
+                // the new park's objects beside them, and a park that was opened
+                // from inside a game then had 2.5 MB free and failed.
+                _objectManager->UnloadAll();
+                _objectManager->LoadObjects(result.RequiredObjects);
                 rct_store_sync();
                 rct_store_rest();
                 parkImporter->Import();
@@ -667,6 +671,12 @@ namespace OpenRCT2::RideAudio
         ("    RCT12TileElement* tilePointers[MAX_TILE_TILE_ELEMENT_POINTERS];\n",
          "    std::vector<RCT12TileElement*> tilePointers(MAX_TILE_TILE_ELEMENT_POINTERS);\n", 1),
         ("    RCT12TileElement** tile = tilePointers;\n", "    RCT12TileElement** tile = tilePointers.data();\n", 1),
+        # The sprite cache (2 MB) is given back for the time of a save: a
+        # save takes 4.7 MB, and the autosave of a park with 240 guests
+        # failed with 6.4 MB free in pieces.
+        ("    auto s6exporter = new S6Exporter();\n    try\n    {\n        if (flags & S6_SAVE_FLAG_EXPORT)",
+         "    rct_store_rest();\n    auto s6exporter = new S6Exporter();\n    try\n    {\n        if (flags & S6_SAVE_FLAG_EXPORT)", 1),
+        ('#include "S6Exporter.h"\n', '#include "S6Exporter.h"\n\n#include "../drawing/rct_store.h"\n', 1),
         # The checksum of the written file, in pieces (was: the whole file read back into memory).
         ("""    auto data = stream->ReadArray<uint8_t>(fileSize);
     uint32_t checksum = sawyercoding_calculate_checksum(data.get(), fileSize);
