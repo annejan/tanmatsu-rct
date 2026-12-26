@@ -119,7 +119,7 @@ static size_t    cache_budget, cache_total;
 static uint32_t  clock_stamp;
 static uint16_t  next_gen;
 static int       gain_effects = 32768, gain_music = 32768;
-static uint32_t  missing[16];
+static uint32_t  missing[64];
 static unsigned  missing_count;
 static rct_mix_stats_t stats;
 static int32_t   acc[BLOCK_MOST * 2];
@@ -385,6 +385,10 @@ uint32_t rct_host_snd_effect(int id, int loop, int delete_when_done) {
     }
     rct_mix_unlock();
     return handle;
+}
+
+int rct_host_snd_missing(void) {
+    return (int)missing_count;
 }
 
 uint32_t rct_host_snd_file(const char* path, int loop) {

@@ -80,6 +80,10 @@ endforeach()
 configure_file(${HERE}/port/plugin/SDL_config_tanmatsu.h ${SDL_INC}/SDL_config.h COPYONLY)
 
 add_library(rct_engine STATIC EXCLUDE_FROM_ALL ${eng_srcs} ${plugin_srcs} ${zlib_srcs})
+if(RCT_RELEASE)
+    # The plugin's own test helpers stay out of a release build.
+    set_source_files_properties(${HERE}/port/plugin/rct_engine.cpp PROPERTIES COMPILE_DEFINITIONS RCT_RELEASE=1)
+endif()
 target_include_directories(rct_engine PRIVATE ${ENG}/src ${ENG}/src/thirdparty ${HERE}/port ${HERE}/port/plugin
     ${HERE}/zlib ${HERE}/json/single_include ${SDL_INC})
 target_compile_definitions(rct_engine PRIVATE

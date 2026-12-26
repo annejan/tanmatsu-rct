@@ -82,6 +82,8 @@ uint32_t rct_host_snd_effect(int id, int loop, int delete_when_done);
 // A music file, played from the card. A name that ends in ".dat" may be a
 // file with the same name that ends in ".ogg".
 uint32_t rct_host_snd_file(const char* path, int loop);
+// How many music files the game asked for that are not on the card.
+int rct_host_snd_missing(void);
 void     rct_host_snd_stop(uint32_t channel);
 void     rct_host_snd_volume(uint32_t channel, int volume);
 void     rct_host_snd_pan(uint32_t channel, int left, int right);

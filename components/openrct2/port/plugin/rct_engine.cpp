@@ -484,6 +484,23 @@ extern "C" int rct_engine_main(void)
         rct_store_init(RCT_DIR "/user/sprites.pak", 2 * 1024 * 1024);
 
         const std::string park = startPark();
+#ifndef RCT_RELEASE
+        // A test of a park that does not fit: hog.txt holds the megabytes to
+        // take away before the load (0 for none; a file on the card cannot
+        // be removed over badgelink).
+        if (FILE* f = fopen(RCT_DIR "/hog.txt", "r"))
+        {
+            int mb = 0;
+            if (fscanf(f, "%d", &mb) == 1 && mb > 0 && mb <= 16)
+            {
+                for (int i = 0; i < mb * 4; i++)
+                    if (void* piece = malloc(256 * 1024))
+                        memset(piece, 1, 16);
+                rct_host_log("Test: memory taken away before the load (hog.txt)");
+            }
+            fclose(f);
+        }
+#endif
         std::vector<const char*> argv = { "openrct2" };
         if (!park.empty())
             argv.push_back(park.c_str());

@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <memory>
 #include <openrct2/Context.h>
 #include <openrct2/OpenRCT2.h>
@@ -19,6 +20,9 @@
 #include <openrct2/config/Config.h>
 #include <openrct2/core/IStream.hpp>
 #include <openrct2/object/Object.h>
+#include <openrct2/ui/UiContext.h>
+#include <openrct2/ui/WindowManager.h>
+#include <string_view>
 #include <string>
 
 using namespace OpenRCT2;
@@ -59,8 +63,35 @@ namespace
 
 // Once a picture: the volumes of the options window, as upstream's mixer
 // reads them for every block.
+// The game plays without its music files (443 MB with RollerCoaster Tycoon
+// 2). The first time a park asks for one that is not on the card, the
+// player reads why the rides are silent; a file on the card remembers that.
+static void TellMissingMusic()
+{
+    static bool told;
+    if (told || gScreenFlags != SCREEN_FLAGS_PLAYING || rct_host_snd_missing() == 0)
+        return;
+    told = true;
+    static const char* const marker = "/sd/rct/user/no-music.txt";
+    if (FILE* f = fopen(marker, "r"))
+    {
+        fclose(f);
+        return;
+    }
+    if (FILE* f = fopen(marker, "w"))
+    {
+        fputs("The message about missing music files was shown once. Remove this file to see it again.\n", f);
+        fclose(f);
+    }
+    rct_host_log("Sound: music files are missing, the player is told once");
+    OpenRCT2::GetContext()->GetUiContext()->GetWindowManager()->ShowError(
+        std::string_view("No ride music on the SD card"),
+        std::string_view("The game plays without it. For music copy Data/css*.dat (see the README)."));
+}
+
 void RctSoundFrame()
 {
+    TellMissingMusic();
     static int lastSound = -1, lastMusic = -1, lastMaster = -1, lastTitle = -1;
     const int master = gConfigSound.master_sound_enabled ? gConfigSound.master_volume : 0;
     const int title = (gScreenFlags & SCREEN_FLAGS_TITLE_DEMO) != 0;

@@ -515,6 +515,48 @@ static size_t RleRepeatSize(const uint8_t* src, size_t srcLength)
     ],
     # --- A park that loads gets the sprite cache's memory ---
     "src/openrct2/Context.cpp": [
+        # A park that does not fit in the memory: the title screen and a
+        # message that says so, in place of "invalid data" or of nothing.
+        ("""            catch (const std::exception& e)
+            {
+                // If loading the SV6 or SV4 failed return to the title screen if requested.
+                if (loadTitleScreenFirstOnFail)
+                {
+                    title_load();
+                }
+                Console::Error::WriteLine(e.what());
+            }
+""", """            catch (const std::bad_alloc&)
+            {
+                Console::Error::WriteLine("Not enough memory for this park");
+                title_load();
+                _rctNoMemory = true;
+                _uiContext->GetWindowManager()->ShowError(
+                    std::string_view("Not enough memory for this park"),
+                    std::string_view("It is too large for the badge. Choose a smaller park."));
+            }
+            catch (const std::exception& e)
+            {
+                // If loading the SV6 or SV4 failed return to the title screen if requested.
+                if (loadTitleScreenFirstOnFail)
+                {
+                    title_load();
+                }
+                Console::Error::WriteLine(e.what());
+            }
+""", 1),
+        ("""                auto windowManager = _uiContext->GetWindowManager();
+                windowManager->ShowError(STR_FAILED_TO_LOAD_FILE_CONTAINS_INVALID_DATA, STR_NONE, {});
+""", """                auto windowManager = _uiContext->GetWindowManager();
+                if (!_rctNoMemory)
+                    windowManager->ShowError(STR_FAILED_TO_LOAD_FILE_CONTAINS_INVALID_DATA, STR_NONE, {});
+                _rctNoMemory = false;
+""", 1),
+        ("""        bool LoadParkFromFile(const std::string& path, bool loadTitleScreenOnFail) final override
+""", """        bool _rctNoMemory = false; // the last load ended for want of memory, and said so
+
+        bool LoadParkFromFile(const std::string& path, bool loadTitleScreenOnFail) final override
+""", 1),
         # A park that the player chooses (scenario list, load window) opens
         # by a restart of the app: port/plugin/rct_engine.cpp, RctSwitchPark().
         ("""bool context_load_park_from_file(const utf8* path)
