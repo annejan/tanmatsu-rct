@@ -604,6 +604,32 @@ size_t sawyercoding_decode_sv4(const uint8_t* src, uint8_t* dst, size_t length, 
     size_t dataLength = sawyercoding_write_chunk_buffer(data.get(), static_cast<const uint8_t*>(src), header);
 """, 1),
     ],
+    # --- PC only: the scroll benchmark (interface/rct_scroll_bench.h) ---
+    "src/openrct2/interface/Screenshot.cpp": [
+        ("""        RenderViewport(nullptr, viewport, dpi);
+        WriteDpiToFile(outputPath, &dpi, gPalette);
+""", """        RenderViewport(nullptr, viewport, dpi);
+#ifndef RCT_TANMATSU
+        RctScrollBench(viewport, dpi);
+#endif
+        WriteDpiToFile(outputPath, &dpi, gPalette);
+""", 1),
+        ('#include "Viewport.h"\n', '#include "Viewport.h"\n#include "rct_scroll_bench.h"\n', 1),
+    ],
+    # --- A tile that does not reach the drawn rectangle is dropped before
+    # it is prepared (paint/rct_paint_bound.h) ---
+    "src/openrct2/paint/tile_element/Paint.TileElement.cpp": [
+        ("""    if (!map_is_edge(mapCoords))
+    {
+        paint_util_set_segment_support_height(session, SEGMENTS_ALL, 0xFFFF, 0);
+""", """    if (!map_is_edge(mapCoords))
+    {
+        if (RctPaintTileCulled(session, mapCoords))
+            return;
+        paint_util_set_segment_support_height(session, SEGMENTS_ALL, 0xFFFF, 0);
+""", 1),
+        ('#include "Paint.TileElement.h"\n', '#include "Paint.TileElement.h"\n\n#include "../rct_paint_bound.h"\n', 1),
+    ],
     "src/openrct2/object/ImageTable.cpp": [
         ('#include "ObjectFactory.h"', '#include "ObjectFactory.h"\n#include "../drawing/rct_store.h"', 1),
         # "$G1" and "$CSG" sprites are taken as they are stored (a handle).

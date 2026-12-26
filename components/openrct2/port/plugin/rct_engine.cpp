@@ -20,6 +20,7 @@
 #include <openrct2/drawing/X8DrawingEngine.h>
 #include <openrct2/drawing/rct_store.h>
 #include <openrct2/localisation/Date.h>
+#include <openrct2/paint/rct_paint_bound.h>
 #include <openrct2/management/Finance.h>
 #include <openrct2/peep/Guest.h>
 #include <openrct2/platform/platform.h>
@@ -138,14 +139,82 @@ namespace
 //   load <path>      a park or a saved game
 //   windows          the open windows (class, place, size)
 //   point <class> <widget>   the pointer to the middle of a window's widget
+//   scroll <dx> <dy> <frames>   the main view moves by dx,dy pixels a picture for so many pictures; the
+//                    time of a picture goes to the log at the end
+//   view <x> <y>     the main view to a place (its top left corner; "status" names the place)
+//   margin full|park the painter looks 2,128 pixels below a rectangle as upstream does, or only at the tiles
+//                    that reach it (paint/rct_paint_bound.h)
 extern "C" void rct_sdl_point(int x, int y); // rct_sdl.cpp
+
+namespace
+{
+    struct ScrollRun
+    {
+        int dx, dy, left, frames;
+        int64_t startUs;
+        RctPortCounts start;
+    } scrollRun;
+
+    // One step of a "scroll" command; true while it runs.
+    bool scrollStep()
+    {
+        if (scrollRun.frames == 0)
+            return false;
+        rct_window* w = window_get_main();
+        if (scrollRun.left > 0 && w != nullptr)
+        {
+            w->savedViewPos.x += scrollRun.dx;
+            w->savedViewPos.y += scrollRun.dy;
+            scrollRun.left--;
+            return true;
+        }
+        const RctPortCounts now = gRctPortCounts;
+        const unsigned frames = now.frames - scrollRun.start.frames;
+        char text[300];
+        snprintf(
+            text, sizeof(text),
+            "script: scroll %d,%d: %u pictures in %d ms (%.1f a second); a picture: engine draw %.1f ms, all %.1f ms; %u game "
+            "updates",
+            scrollRun.dx, scrollRun.dy, frames, static_cast<int>((rct_host_time_us() - scrollRun.startUs) / 1000),
+            frames * 1e6 / static_cast<double>(rct_host_time_us() - scrollRun.startUs),
+            (now.drawUs - scrollRun.start.drawUs) / 1e3 / (frames ? frames : 1),
+            (rct_host_time_us() - scrollRun.startUs) / 1e3 / (frames ? frames : 1), now.updates - scrollRun.start.updates);
+        rct_host_log(text);
+        scrollRun.frames = 0;
+        return false;
+    }
+} // namespace
 
 extern "C" void rct_engine_commands(void)
 {
+    // The script waits until a scroll is done: its next line is not taken before.
+    if (scrollStep())
+        return;
     char line[200];
     if (!rct_host_command(line, sizeof(line)))
         return;
-    char text[400];
+    int a = 0, b = 0, c = 0;
+    if (sscanf(line, "scroll %d %d %d", &a, &b, &c) == 3 && c > 0)
+    {
+        scrollRun = { a, b, c, c, rct_host_time_us(), gRctPortCounts };
+        return;
+    }
+    if (sscanf(line, "view %d %d", &a, &b) == 2)
+    {
+        if (rct_window* w = window_get_main())
+        {
+            w->savedViewPos = { a, b };
+        }
+        return;
+    }
+    if (strncmp(line, "margin ", 7) == 0)
+    {
+        gRctPaintFullMargin = strcmp(line + 7, "full") == 0;
+        gfx_invalidate_screen();
+        rct_host_log(gRctPaintFullMargin ? "script: margin full (as upstream)" : "script: margin park");
+        return;
+    }
+    char text[560];
     int cls = 0, widx = 0;
     if (strcmp(line, "windows") == 0)
     {
@@ -217,10 +286,13 @@ extern "C" void rct_engine_commands(void)
         rct_store_get_stats(&s);
         snprintf(
             text, sizeof(text),
-            "script: status: tick %u, month %d, guests %u, cash %lld, tile elements %u, path elements %u; store: pack %llu "
+            "script: status: tick %u, month %d, guests %u, cash %lld, tile elements %u, path elements %u, view %d,%d; store: pack "
+            "%llu "
             "bytes (%llu kept, %llu written this run), handles %u, cache hits %u misses %u, read %llu bytes",
             static_cast<unsigned>(gCurrentTicks), static_cast<int>(gDateMonthsElapsed), static_cast<unsigned>(gNumGuestsInPark),
-            static_cast<long long>(gCash), elements, paths, static_cast<unsigned long long>(s.packBytes),
+            static_cast<long long>(gCash), elements, paths, window_get_main() != nullptr ? window_get_main()->savedViewPos.x : 0,
+            window_get_main() != nullptr ? window_get_main()->savedViewPos.y : 0,
+            static_cast<unsigned long long>(s.packBytes),
             static_cast<unsigned long long>(s.packKept), static_cast<unsigned long long>(s.packWritten), s.handles, s.hits,
             s.misses, static_cast<unsigned long long>(s.readBytes));
         rct_host_log(text);
