@@ -489,6 +489,24 @@ that begins (place 0) gets a place far past the file's end. Until the file was o
 that place back as the music's position, the engine took the tune for finished and chose another one,
 at every update. Patch of `ride/RideAudio.cpp` (no wrap). Not yet on the badge.
 
+### On the badge: run m1 (17:35), the music fix
+
+Debug build of `bca5ec0`'s code (app crc32 0xa1aace86), Bumbly Beach, `host/scripts/m1.txt`, log
+`host/badge/r/m1-log.txt`.
+
+- The engine asked for 2 music files in the park's first seconds, 4 after the test command put music on
+  four rides, 6 in the whole run; none refused (before: 56 asked for in 2 s, 52 refused). The fix holds.
+- Empty blocks: 76, all in the first 25 s after the park came up, none in the last 20 s, which were
+  scrolling. They fall where a file is opened: one opening took 0.9 to 2.0 s, the rings hold 0.74 s, so
+  filling the others first is not enough. Left: open a file in a task of its own, or make the opening
+  shorter (what takes the time in it was not measured).
+- The reader's time was 0.9 to 1.7 s in each second with two or three Vorbis files. That is wall time
+  of its steps, with the waits for the cores that paint in it, not processor time.
+- Scroll: 8.8 (the first, while files opened), then 11.3, 11.3, 11.3 pictures a second; engine's drawing
+  64 to 65 ms.
+- Microphone: -48.7 to -49.7 dBFS with the game playing at 60 %, -48.1 to -49.9 before the start. It does
+  not tell the game from the room. Proof of sound stays the log: peak 32,767 of 32,767.
+
 ### The original RollerCoaster Tycoon 2 files (PC only)
 
 The owner's GOG "Triple Thrill Pack" (`gamedata/rct2/`, unpacked with innoextract, never run): `Data/g1.dat`
@@ -543,8 +561,8 @@ entry, release notes, pull request text, and `OWNER-COMMANDS.md` with the comman
 
 ## State on 2026-12-26, 16:20
 
-- On the badge: the debug build of `ce5124d` with its `rct.plg` (the park switch, the fast list of parks,
-  the plain toolbars; without the music fix of `RideAudio.cpp`). `last.txt` names Bumbly Beach.
+- On the badge since 17:33: the debug build with the music fix (app crc32 0xa1aace86) and its `rct.plg`
+  (5,343,776 bytes). `last.txt` is renamed while a park loads and written again when it is on the panel.
 - Built, not yet on the badge: the debug pair and the release pair with the music fix
   (`build/tanmatsu`, `build/tanmatsu-release`; the release pair is also in
   `~/Projects/tanmatsu-rct-store/com.annejan.rct/`).
