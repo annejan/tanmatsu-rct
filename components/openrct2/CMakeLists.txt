@@ -89,6 +89,17 @@ target_compile_definitions(rct_engine PRIVATE
 target_compile_options(rct_engine PRIVATE -w -Os -msave-restore
     "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-std=gnu++17 -U__UINT32_TYPE__ \"-D__UINT32_TYPE__=unsigned int\" -U__INT32_TYPE__ -D__INT32_TYPE__=int -include ${HERE}/port/plugin/rct_prefix.h>")
 
+# The painter and the sprite drawing are where a scrolling view spends its
+# time, and at -Os with -msave-restore an eighth of that time was the shared
+# entry and exit code of small functions (a profile on the badge). These
+# files are compiled for speed; the rest stays small, because the engine
+# must fit its area.
+file(GLOB rct_hot_srcs ${ENG}/src/openrct2/paint/*.cpp ${ENG}/src/openrct2/paint/tile_element/*.cpp
+    ${ENG}/src/openrct2/paint/sprite/*.cpp ${ENG}/src/openrct2/drawing/*.cpp ${ENG}/src/openrct2/world/Map.cpp
+    ${ENG}/src/openrct2/world/TileElement*.cpp ${ENG}/src/openrct2/world/Entity*.cpp ${ENG}/src/openrct2/world/Sprite.cpp
+    ${ENG}/src/openrct2/world/Location.cpp ${ENG}/src/openrct2/interface/Viewport.cpp)
+set_source_files_properties(${rct_hot_srcs} PROPERTIES COMPILE_OPTIONS "-O2;-mno-save-restore")
+
 add_library(rct_plugin_head OBJECT EXCLUDE_FROM_ALL plugin/plugin_head.c)
 target_include_directories(rct_plugin_head PRIVATE plugin)
 
