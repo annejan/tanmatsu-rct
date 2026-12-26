@@ -464,6 +464,31 @@ ride's music is now). The sound's reader did such a move, or opened a file, whil
 and the log has the longest opening and the longest move. Whether the moves were the cause is not
 proven: the next run's count says.
 
+### On the badge: run r (15:25), the full card, a park from the list, save, load, too large
+
+Debug build of `ce5124d` (`host/scripts/r1..3.txt`, logs `host/badge/r/`; the first start's log is
+`r-log.old2.txt`).
+
+| Step | Result |
+|---|---|
+| First start, list of 139 parks made again (one junk byte in `scenarios.idx`) | list 12.5 s (61 s before the head-only read); first picture 41 s after the start |
+| Scroll of the ride row, four times | 8.2, 10.5, 11.7, 10.6 pictures a second: no gain seen from the per-pixel change; the first number fell in the park's first seconds |
+| "New Game", the first row of the full list (Forest Frontiers) | autosave 3.7 s, restart, park on the panel 26.6 s after the restart |
+| `save r-test` | 2.9 s |
+| Load of `r-test.sv6` | autosave 3.4 s, restart, park after 26.4 s; tick 9063 and the view as saved |
+| Quit by the power key | clean |
+| Bumbly Beach with 8 MB taken away (`hog.txt`) | "Not enough memory for this park", title screen, 1.1 MB free there, clean quit |
+
+Sound in that run: 71 empty blocks in 35 s of scrolling (about 2 a second against 6 before). The log's
+new line shows what the reader meets: a music file takes 0.6 to 1.9 s to open while the game scrolls,
+and the game asked for 56 music files in the park's first two seconds, 52 of them refused.
+
+The cause of those dozens of files (the "34 refused sounds" and the music that came late): upstream
+starts a ride's music 10,000 bytes before the ride's place and computes that with `size_t`, so a tune
+that begins (place 0) gets a place far past the file's end. Until the file was open, the port gave
+that place back as the music's position, the engine took the tune for finished and chose another one,
+at every update. Patch of `ride/RideAudio.cpp` (no wrap). Not yet on the badge.
+
 ### The original RollerCoaster Tycoon 2 files (PC only)
 
 The owner's GOG "Triple Thrill Pack" (`gamedata/rct2/`, unpacked with innoextract, never run): `Data/g1.dat`
@@ -820,6 +845,10 @@ entry, release notes, pull request text, and `OWNER-COMMANDS.md` with the comman
   badge slots.
 - `badge_listen` hung for 30 minutes inside a 10 minute slot (the tool's own timeout), and the claim ran
   out under it. Source: this session, 12:5x. Badge: yes. Belongs: the tanmatsu MCP tools' notes.
+- Read a sound log for requests, not only for what plays: "56 files asked for in 2 s, 52 refused" was an
+  engine loop (a position past the file's end, reported back before the file was open), not a lack of
+  places. A stream that is not open yet must report a position that the engine can live with. Source:
+  `patch_engine.py` (RideAudio.cpp), run r. Badge: the count yes, the fix not yet. Belongs: audio.md.
 
 ## Open questions for the owner
 
