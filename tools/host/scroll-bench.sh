@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: GPL-3.0-or-later
 # PC measurement of a scrolling view (interface/rct_scroll_bench.h): host
 # instructions for one step of the view, by callgrind, less the same run
 # without steps. One core.

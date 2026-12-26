@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: GPL-3.0-or-later
 # PC test of the park save (the chunk writer in pieces, patch_engine.py):
 # the patched build loads a scenario and saves it; then upstream's build and
 # the patched build each load that file and draw it. Both pictures must be

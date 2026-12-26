@@ -1,61 +1,126 @@
 # RollerCoaster Tycoon 2 for the Tanmatsu
 
-[OpenRCT2](https://github.com/OpenRCT2/OpenRCT2) 0.3.5.1, the last release that has RollerCoaster Tycoon 2's
-own limits, for the [Tanmatsu](https://tanmatsu.cloud) badge (ESP32-P4, 32 MB PSRAM, 800x480). A port in
-progress: SCOUT.md has the measurements that decided it, NOTES.md the state and what is not verified.
+RollerCoaster Tycoon 2 (Chris Sawyer, 2002) on the [Tanmatsu](https://tanmatsu.cloud) badge (ESP32-P4, 32 MB
+PSRAM, 800x480), with [OpenRCT2](https://github.com/OpenRCT2/OpenRCT2) 0.3.5.1: the last release that has the
+original game's limits and its park file.
 
-You need your own copy of RollerCoaster Tycoon 2 or RollerCoaster Tycoon Classic. No game files are in this
-repository.
+Status of 0.1.0, measured on the badge with the scenario Forest Frontiers of RollerCoaster Tycoon Classic:
 
-## How it fits
+- The park loads in 20 seconds (the first start of a data set takes about 3 minutes once) and runs at the
+  game's full speed of 40 updates a second, with 36 pictures a second while the view stands still.
+- While the view scrolls: 20 to 30 pictures a second.
+- A person played it with the keyboard and a USB mouse: built a path and the start of a ride, and left
+  cleanly. A test script placed a path, saved the park and loaded it again.
+- **No sound.**
+- Not tested: the title screen and the scenario list (the app opens one park, see below), the windows to
+  load and save by hand, a park with many guests, any park but Forest Frontiers on the badge, the game's
+  full data set on the card, RollerCoaster Tycoon 2's own files (the tests used RollerCoaster Tycoon
+  Classic).
+- A larger park may not fit: Forest Frontiers leaves 7.7 MB of memory free, and the largest ready-made
+  park needs 30 MB on a PC. An autosave pauses the game for 3 seconds.
+
+## Game data
+
+This repository and the app do not include game data. You need your own copy of RollerCoaster Tycoon 2
+(with or without its expansion packs) or RollerCoaster Tycoon Classic, and the data folder of OpenRCT2
+0.3.5.1. All of it goes in the folder `rct` on the SD card:
+
+```
+/sd/rct/Data/g1.dat              the game's sprites
+/sd/rct/ObjData/                 the game's objects (*.DAT, or *.pob of RollerCoaster Tycoon Classic)
+/sd/rct/Scenarios/               the parks (*.SC6, or *.sea of RollerCoaster Tycoon Classic)
+/sd/rct/openrct2/                the folder "data" of OpenRCT2 0.3.5.1: g2.dat, language/, object/
+/sd/rct/start.txt                optional: the park to open, one path, like /sd/rct/Scenarios/name.SC6
+/sd/rct/user/                    made by the app: your saved parks, the settings, the sprite cache
+```
+
+- **RollerCoaster Tycoon 2** (GOG, Steam or the CD): copy `Data/g1.dat`, the folder `ObjData` and the
+  folder `Scenarios` from the game's folder.
+- **RollerCoaster Tycoon Classic** (GOG or Steam) keeps everything in one folder `Assets`: copy `g1.dat`
+  to `Data`, the `.pob` files to `ObjData` and the `.sea` files to `Scenarios`. This is the edition that
+  was tested.
+- **OpenRCT2's data folder**: take the folder `data` from the
+  [release v0.3.5.1 of OpenRCT2](https://github.com/OpenRCT2/OpenRCT2/releases/tag/v0.3.5.1) for any
+  system and copy its content to `/sd/rct/openrct2`.
+
+The app opens the park that `start.txt` names. Without that file it opens the first park it finds in
+`Scenarios`: so with one park in that folder you need no `start.txt`. To go on with a saved park, write
+its path in `start.txt` (`/sd/rct/user/save/<name>.sv6`).
+
+**One park or everything.** The whole of RollerCoaster Tycoon Classic is 357 MB in 2,708 files. One park
+needs a tenth of that. `tools/make-data.py` packs the files that one park needs into archives of 12 MB
+(`rct-1.tgz`, `rct-2.tgz`); copy them to `/sd/rct` and the app unpacks them at its next start. Only this
+small set was tested on the badge. The full set should work (the app reads no more of it than a park
+needs) but nobody tried it there.
+
+The first time a park's objects are used, the app writes their sprites to
+`/sd/rct/user/sprites.pak`; that start takes minutes, later starts 20 seconds. Delete `sprites.pak` and
+`sprites.pak.idx` when you change the game's files.
+
+## Controls
+
+| Key | Does |
+|---|---|
+| USB mouse | the pointer; left and right button as in the game, the wheel zooms |
+| Fn + arrow keys | move the pointer without a mouse |
+| the three keys below the space bar | left, middle and right mouse button |
+| arrow keys | scroll the view |
+| Fn + F1 to F6 | F7 to F12 |
+| the other keys | the game's own shortcuts |
+| power button | ends the game and goes back to the launcher; a second press leaves at once |
+
+## Building
+
+```
+git submodule update --init
+make build DEVICE=tanmatsu          # build/tanmatsu/application.bin and build/tanmatsu/rct.plg
+make install DEVICE=tanmatsu        # the app, over badgelink (never over a serial port)
+```
+
+The engine is a second file, `rct.plg`. It belongs to one build of the app: copy it to
+`/sd/rct/rct.plg` each time you install an app you built. An app from the app repository brings its own
+in `/sd/apps/com.annejan.rct/rct.plg`; that one is tried first and skipped when it is of another build.
+
+The debug build writes a log (`/sd/rct/rct-log.txt`), a crash record and a profile of the last minute
+(`rct-profile.bin`), and runs test scripts (`/sd/rct/script.txt`, see
+`components/openrct2/port/app/rct_script.c`). `make build DEVICE=tanmatsu RELEASE=1` leaves those out and
+builds in `build/tanmatsu-release`.
+
+The PC build of the same patched engine, for tests and measurements: `tools/host/build.sh`;
+`tools/host/compare.sh` and `tools/host/scroll-check.sh` compare its pictures with upstream's.
+
+## How it works
 
 OpenRCT2 on a PC uses 54 MB of heap with the smallest park and has 5.6 MB of code. The badge has 32 MB for
 everything and room for 3.2 MB of app. So:
 
 - **The engine is a plugin.** The app in flash is small: ESP-IDF, the C and C++ libraries, the picture, the
   input and a loader. The engine is one file on the SD card, `rct.plg`, linked to run at a fixed address in
-  PSRAM against the app's own functions (`components/openrct2/plugin`). `rct.plg` belongs to one build of
-  the app: the two are copied together.
+  PSRAM against the app's own functions (`components/openrct2/plugin`).
 - **Sprite pixels stay on the card.** Only the index of the 29,357 sprites of `g1.dat` and of the park's
   objects is in memory; pixels are read into a cache of 2 MB when a sprite is drawn
   (`components/openrct2/port/overlay/src/openrct2/drawing/rct_store.h`).
+- **Two cores paint.** A view is painted in columns; the game's task and a helper on the other core take
+  them in turn (`components/openrct2/port/overlay/src/openrct2/core/rct_pair.h`).
 - **Upstream is unchanged.** `components/openrct2/OpenRCT2` is a git submodule at the release tag;
   `patch_engine.py` makes the tree that is compiled, from the submodule, `port/overlay` and a list of edits.
 
-## Build
-
-```
-git submodule update --init
-make build DEVICE=tanmatsu          # build/tanmatsu/application.bin and build/tanmatsu/rct.plg
-```
-
-The app goes to the badge over badgelink (`make install DEVICE=tanmatsu`), never over a serial port.
-`rct.plg` goes to `/sd/rct/rct.plg`.
-
-The PC build of the same patched engine, for tests and measurements: `tools/host/build.sh`.
-
-## Game data on the card
-
-```
-/sd/rct/rct.plg                  the engine, from the same build as the app
-/sd/rct/Data/g1.dat              RollerCoaster Tycoon 2
-/sd/rct/ObjData/*.DAT
-/sd/rct/Scenarios/*.SC6
-/sd/rct/openrct2/                OpenRCT2's own data: g2.dat, language/, object/
-/sd/rct/start.txt                optional: the park to open, one path
-```
-
-RollerCoaster Tycoon Classic keeps all of this in one `Assets` folder (`.pob` objects, `.sea` parks):
-copy `g1.dat` to `Data`, the `.pob` files to `ObjData` and the `.sea` files to `Scenarios`.
-`tools/make-data.py` packs only the files that one park needs (17 MB of archives in place of 357 MB) as
-`rct-1.tgz`, `rct-2.tgz`; the app unpacks every `*.tgz` in `/sd/rct` at its next start.
-
-## Keys
-
-A USB mouse is the pointer. Without one: Fn with the arrows moves the pointer, and the three keys below the
-space bar are the left, middle and right mouse button. Fn with F1 to F6 is F7 to F12. The power button ends
-the game; a second press leaves at once.
+SCOUT.md has the measurements that decided the port, NOTES.md the state, the tests and what is not
+verified.
 
 ## Licence
 
-GPL-3.0, as OpenRCT2. The port's own files say so in their first lines.
+| Part | Licence |
+|---|---|
+| OpenRCT2 0.3.5.1 and the files compiled into it (`port/overlay`, `patch_engine.py`) | GPL-3.0-only |
+| The app and the tools | GPL-3.0-or-later; some files GPL-2.0-or-later, MIT, Zlib or CC0-1.0 (their first lines say) |
+| zlib, the SDL headers | Zlib |
+| JSON for Modern C++, `filesystem.hpp` | MIT |
+| tanmatsu-port-kit | MIT, BSD-2-Clause, Unlicense OR CC0-1.0 |
+| ESP-IDF, the C and C++ libraries, badge-bsp (linked in) | Apache-2.0, BSD licences, ISC, GPL-3.0-or-later with the GCC exception, MIT |
+
+`LICENSE` has the overview with every copyright holder; `tools/reuse-check.sh` checks the files with
+[REUSE](https://reuse.software).
+
+RollerCoaster Tycoon is a trademark of Atari Interactive, Inc. This port is not made, endorsed or
+supported by Atari, Chris Sawyer or the OpenRCT2 developers.

@@ -1,0 +1,102 @@
+RollerCoaster Tycoon 2 for Tanmatsu
+===================================
+
+This app is built from OpenRCT2 0.3.5.1 (https://github.com/OpenRCT2/OpenRCT2),
+a free engine for RollerCoaster Tycoon 2 (Chris Sawyer, 2002). It needs the
+data of the original game, which is not part of this app. The parts have
+these licences. LICENSES/ has the licence texts; REUSE.toml and the SPDX
+header of each source file say which file is under which.
+
+The app is two files: the app itself (rct.bin) and the engine (rct.plg), which
+the app loads from the SD card. Both together are the program. As a whole it
+is under the GNU General Public License, version 3
+(LICENSES/GPL-3.0-only.txt), because OpenRCT2 is. Each part keeps its own
+licence. All of them allow this combination.
+
+1. OpenRCT2 (components/openrct2/OpenRCT2, a git submodule at the tag
+   v0.3.5.1) is copyright (c) 2014-2021 the OpenRCT2 developers
+   (contributors.md in the submodule has the names), under the GNU General
+   Public License, version 3 (its licence.txt). The build changes a copy of
+   it: components/openrct2/patch_engine.py and port/overlay have every
+   change. Of its src/thirdparty folder the build uses filesystem.hpp,
+   copyright (c) 2018 Steffen Schuemann, under the MIT licence. It does not
+   build the scripting, network, OpenGL and sound parts.
+
+2. zlib (components/openrct2/zlib, a git submodule) is copyright (C)
+   1995-2022 Jean-loup Gailly and Mark Adler, under the zlib licence.
+
+3. JSON for Modern C++ (components/openrct2/json, a git submodule) is
+   copyright (c) 2013-2022 Niels Lohmann, under the MIT licence.
+
+4. SDL 2 (components/openrct2/SDL, a git submodule) is copyright (C)
+   1997-2025 Sam Lantinga, under the zlib licence. Only its header files
+   are used (key codes and the event record).
+
+5. tanmatsu-port-kit (port-kit, a git submodule) is copyright (c) 2026 Anne
+   Jan Brouwer. Its USB input part (tpk_badge_hid) is also copyright (c)
+   2024-2025 chegewara, 2025 Badge.Team and 2022-2025 Espressif Systems
+   (Shanghai) CO LTD. The SPDX header of each of its files gives the
+   licence: MIT, BSD-2-Clause, or Unlicense OR CC0-1.0.
+
+6. The Tanmatsu port (main, components/openrct2, the build files and tools)
+   is copyright (c) 2026 Anne Jan Brouwer. The files in
+   components/openrct2/port/overlay that replace files of the engine are
+   also copyright the OpenRCT2 developers. The SPDX header of each file
+   gives its licence:
+   - GPL-3.0-only: the files that are compiled into the engine
+     (port/overlay) and the table of changes (patch_engine.py).
+   - GPL-3.0-or-later: the app (port/app, port/plugin, main) and the tools.
+   - GPL-2.0-or-later: the start screen and the unpacker of archives
+     (port/app/rct_screen.c, unpack.c), which come from tanmatsu-settlers2.
+   - MIT: the USB mouse (port/app/usb_mouse.c, usb_mouse.h) and two tools;
+     also the notes, the settings and the icons (REUSE.toml).
+   - Zlib: the SDL configuration header (port/plugin/SDL_config_tanmatsu.h).
+   - CC0-1.0: the letters of the start screen (port/app/rct_font.h, from
+     unscii-16 by Viznut, which is in the public domain), the Makefile, the
+     top CMakeLists.txt and main/idf_component.yml.
+
+7. The app binary also has these libraries in it. They are not in this
+   repository: the build gets them from ESP-IDF, its compiler and the
+   component registry (main/idf_component.yml names them).
+   - ESP-IDF v6.0.2 and the Espressif components usb, usb_host_hid and
+     esp_lcd_st7701:
+     copyright (c) 2015-2026 Espressif Systems (Shanghai) CO LTD, under the
+     Apache License 2.0. ESP-IDF has parts by others in it:
+     - FreeRTOS, copyright (C) Amazon.com, Inc. or its affiliates, MIT.
+     - FatFs, copyright (C) 2022 ChaN, under its own licence of one
+       condition: source code keeps the notice.
+     - the TLSF allocator, copyright (c) 2006-2016 Matthew Conte,
+       BSD-3-Clause.
+     - the SD card driver, copyright (c) 2006 Uwe Stuehler, ISC.
+     - some string functions, copyright (c) 1994-2009 Red Hat, Inc. and (c)
+       2017 SiFive Inc., BSD-2-Clause.
+     See also "Copyrights and Licenses" in its documentation.
+   - picolibc, the C library: copyright Keith Packard, the Newlib Project
+     and others, under BSD licences and similar ones. The file
+     components/esp_libc/COPYING.picolibc of ESP-IDF has all of them.
+   - libstdc++ and libgcc: copyright (C) Free Software Foundation, Inc.,
+     under the GNU General Public License, version 3 or later, with the GCC
+     Runtime Library Exception 3.1 (LICENSES/GCC-exception-3.1.txt).
+   - badge-bsp: copyright (c) 2024-2026 Nicolai Electronics, (c) 2024-2026
+     Orange-Murker and (c) 2025 Rene Schickbauer, MIT.
+   - es8156, mipi_dsi_abstraction and tanmatsu_coprocessor: copyright (c)
+     2024-2026 Nicolai Electronics, MIT.
+   - bmi270: copyright (c) 2025 Nicolai Electronics and (c) 2023 Bosch
+     Sensortec GmbH, BSD-3-Clause.
+   - hid-host: copyright (c) 2026 Anne Jan Brouwer, MIT.
+
+Files on the SD card
+--------------------
+
+The app reads files that are not in it and not in this repository. Each
+player puts them on the card (README.md).
+
+- The data of RollerCoaster Tycoon 2 or RollerCoaster Tycoon Classic
+  (g1.dat, the objects, the parks) belongs to its owners. Nobody may pass it
+  on. Each player takes it from an own copy of the game.
+- OpenRCT2's own data folder (g2.dat, the texts, its objects) comes from
+  OpenRCT2's release v0.3.5.1. This project does not pass it on.
+
+RollerCoaster Tycoon is a trademark of Atari Interactive, Inc. This port is
+not made, endorsed or supported by Atari, Chris Sawyer or the OpenRCT2
+developers.

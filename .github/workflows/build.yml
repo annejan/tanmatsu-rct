@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: MIT
+name: Build
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  # By hand, with a tag: build that tag and make its release, for a tag whose
+  # own run failed on something outside the repository.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and release, like v0.1.0 (empty: only build)"
+        default: ""
+
+jobs:
+  reuse:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
+      # The submodules are other repositories with their own licence files;
+      # REUSE.toml gives the licences of the parts built into the app, and
+      # tools/reuse-check.sh says why it is not plain `reuse lint`. From
+      # PyPI, not fsfe/reuse-action: that one pulls from Docker Hub.
+      - run: pipx install reuse==6.3.0
+      - run: tools/reuse-check.sh
+
+  build:
+    runs-on: ubuntu-latest
+    # Google's mirror of Docker Hub, the same image.
+    container: mirror.gcr.io/espressif/idf:v6.0.2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # One level: OpenRCT2, zlib, json, SDL and port-kit.
+          submodules: true
+          ref: ${{ inputs.tag }}
+      - name: Build
+        shell: bash
+        run: |
+          git config --global --add safe.directory '*'
+          # The release build: no log, test script or other debugging aids.
+          make build DEVICE=tanmatsu RELEASE=1 IDF_PATH="$IDF_PATH" IDF_SOURCE="$IDF_PATH/export.sh"
+          cp build/tanmatsu-release/application.bin rct-tanmatsu.bin
+          # The engine: a file for the SD card that belongs to this one
+          # build of the app (it is linked against the app's own functions).
+          cp build/tanmatsu-release/rct.plg rct.plg
+          # The debugging aids must not be in the app.
+          ! grep -a -q "script.txt" rct-tanmatsu.bin
+          sha256sum rct-tanmatsu.bin rct.plg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rct-tanmatsu
+          path: |
+            rct-tanmatsu.bin
+            rct.plg
+
+  # A tag like v0.1.0 makes a GitHub release with the app and the engine attached.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.tag, 'v')
+    needs: [reuse, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: Attach the app and the engine to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber rct-tanmatsu.bin rct.plg

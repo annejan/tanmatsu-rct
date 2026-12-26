@@ -1,12 +1,12 @@
 # RollerCoaster Tycoon 2 (OpenRCT2 v0.3.5.1) on the Tanmatsu: notes
 
-State, 2026-12-25, after a test round with nobody at the badge: the engine runs on the badge as a plugin in
-PSRAM, loads the scenario Forest Frontiers in 19.8 s (141.6 s before the cuts) and draws it at 35.8 pictures
-a second with the game at its 40 updates a second while the view stands still, with 7.9 MB of PSRAM free.
-While the view scrolls the game falls to 26 updates a second and 5 to 18 pictures. A script sent mouse and
-key events through the input layer: a window opened, the view scrolled, a path tile was placed, the park
-was saved and loaded again. No person played, no ride was built, there is no sound, and the card holds the
-data of one park. The numbers of the scouts are in SCOUT.md.
+State, 2026-12-26: the engine runs on the badge as a plugin in PSRAM, loads the scenario Forest Frontiers
+in 19.8 s (141.6 s before the cuts) and runs the game at its 40 updates a second, also while the view
+scrolls, at 23 to 31 pictures a second then (12 to 24 before the work of "Scrolling made faster"), with
+7.7 MB of PSRAM free. The owner played it with the keyboard and a USB mouse (a path, the start of a ride,
+a clean exit) and saw the faster scrolling. A script placed a path tile, saved the park and loaded it
+again. There is no sound, the app opens one park without a scenario list, and the card holds the data of
+one park. Release 0.1.0 is prepared locally, not published. The numbers of the scouts are in SCOUT.md.
 
 ## The human's answers
 
@@ -189,6 +189,64 @@ fixed too (the USB mouse task's name `s2-usb`, `S2_RELEASE` in a Makefile commen
 `tools/reuse-check.sh` names `metadata/LICENSE` and `tools/mklicense.sh`, which this project does not
 have yet.
 
+## Scrolling made faster (2026-12-26)
+
+The owner's words on the playtest were "it was .. bwarable .. but probably something we want to speed up a
+bit if possible". After the build with two painting threads ran on the badge (a scripted run that the owner
+saw, about 02:30): "whaow that park scrolling is way smoother".
+
+Where the time of a scrolled picture went (profile `host/badge/profile-scroll1.bin`, 60 s of scripted
+scrolling, and the PC's callgrind):
+
+- The engine already moves the kept picture and paints only the uncovered strips
+  (`viewport_shift_pixels`); the port's drawing engine inherits that. No full redraw, no card reads (638
+  cache misses against 2.4 million hits in the run).
+- A strip is painted in columns of 32 pixels, each a paint session. A horizontal strip of 800 pixels is 25
+  sessions, and each walks rows of tiles down to 2,128 pixels below it. On the PC a strip of 24 pixels
+  costs 3 to 7 million instructions, a whole picture 8 to 27 million; 53 to 78 % of it is filling the
+  sessions (`PaintSessionGenerate`), the rest drawing sprites.
+- On the badge: the palette conversion 18 % of the game task's time (12 ms a picture, bound by PSRAM
+  traffic), `__riscv_save_*`/`__riscv_restore_*` (from `-msave-restore`) 12 to 14 %, `memcpy` 4 % (the
+  RLE sprite rows), the rest spread over the painter.
+
+Scripted scroll on the badge, Forest Frontiers, 24 pixels a picture (`host/scripts/scroll.txt`,
+`scroll2.txt`; "engine scroll dx dy pictures"). Pictures a second; engine draw time a picture in ms:
+
+| Build | right | down | left | up | diagonal | engine draw ms |
+|---|---|---|---|---|---|---|
+| upstream order (script: `margin full`) | 15.5 | 11.8 | 24.4 | 13.3 | 13.1 | 47 65 26 58 58 |
+| early tile test, `96b6995` | 16.5 | 12.8 | 24.1 | 13.7 | 13.5 | 44 59 26 56 57 |
+| sprite sizes without pixels (`threads 1`, `convert 1`) | 15.9 | 12.8 | 25.0 | 13.5 | 13.7 | 46 60 25 58 55 |
+| + conversion on two cores (`convert 2`) | 16.9 | 13.3 | 25.1 | 14.2 | 14.2 | 44 59 26 56 55 |
+| + two threads paint (`threads 2`), `c070c5d` | 23.4 | 19.6 | 30.0 | 20.1 | 20.2 | 29 36 19 35 35 |
+| + the painter's files at `-O2` without `-msave-restore`, one thread | 22.5 | 18.4 | 29.9 | 18.7 | 19.2 | 31 40 19 40 38 |
+| the same, two threads, `438fa6e` (the default) | 27.8 | 23.4 | 30.7 | 23.6 | 25.6 | 23 29 15 28 26 |
+
+So a scrolled view went from 12 to 24 pictures a second to 23 to 31, and the game stays at its 40 updates a
+second while it scrolls (it fell to 26). The palette conversion is now 10.5 ms a picture. With the view
+still the last build shows 26 to 30 pictures a second in this script (objective window closed, another
+view than run 6's 35.8; not compared like for like).
+
+What was tried and dropped:
+
+- A bound from the highest point of the park (kept current by hooks on land and scenery changes): 5 to
+  22 % fewer instructions on the PC, but one balloon at height 1,871 in Megaworld Park kept it at the
+  full margin. Replaced by the test per tile.
+- An unrolled `-O3` palette conversion: no gain (13.2 against 14.2 ms). On two cores it gains 2 ms of 12:
+  both halves wait for the PSRAM.
+
+Pictures: `tools/host/scroll-check.sh` (1,920 views of three parks, four rotations) compares the tile
+test and, with `RCT_PAIR_CHECK=1`, the two-thread painter with upstream's order on one thread: 0 pixels
+differ. `tools/host/compare.sh`: 9 of 9 equal, also with `RCT_THREADS=2`. On the badge the two pictures of
+slot 1 (`margin full` and `margin park`, same view) differ only in the date of the status bar. The
+two-thread picture was not compared on the badge pixel by pixel (the script's shots were at different
+views); the owner saw it.
+
+Risks that stay: a pointer into the sprite cache lives until 768 KB more were brought in, counted for both
+threads together. One thread held up for milliseconds while the other loads that much is not possible at
+card speed, but nothing enforces it. Upstream's own picture is not the same at every draw (a line at the
+map's edge in Diamond Heights).
+
 ## Not verified
 
 - Play by a person: no ride was built, no guest was in the park (the scenario starts closed), no month
@@ -210,13 +268,13 @@ have yet.
 
 ## What is next
 
-1. Scrolling: the engine draws a moved view in 39 to 175 ms (a view that stands still: 11 ms). Profile one
-   scroll on the badge (the port kit's profiler keeps the last 60 s); candidates are the sort of the paint
-   list, the sprite cache (2 MB) against a forest of trees, and drawing at the next zoom level while the
-   view moves.
-2. Convert only the rectangles that the engine drew (it keeps a dirty grid): 13 ms of every picture.
-3. A person at the badge with a mouse; a park that is open, with guests.
-4. Sound (`css1.dat` effects first), the full data set, a save and load window that fits the keys.
+1. Release 0.1.0 is prepared locally ("Release 0.1.0, prepared" below); publishing is the owner's.
+2. Scrolling, what is left: the palette conversion (10.5 ms of every picture, bound by PSRAM traffic; convert
+   only the rectangles that the engine drew, or let the PPA do it); the rest of the engine at `-O2` where
+   the area allows (the plugin has 202 KB of room; the area can grow, 7.7 MB of PSRAM is free); a strip
+   split in rows for a vertical strip of one or two columns.
+3. A title screen and scenario list that work, a save and load window that fits the keys.
+4. Sound (`css1.dat` effects first), the full data set on the card, a park with guests.
 
 ## Lessons for the skill
 
@@ -359,15 +417,57 @@ have yet.
 - `.gitignore` with `host/` also ignores `tools/host/`. Write `/host/` for a folder at the top. Source:
   commit `d067957`. Badge: no. Belongs: SKILL.md, repository layout, one line.
 
+- `-Os -msave-restore` for a large engine costs speed where the functions are small: 12 to 14 % of the game
+  task's samples were in `__riscv_save_*`/`__riscv_restore_*`. Compiling only the painter's 60 files at
+  `-O2 -mno-save-restore` (a `set_source_files_properties` in CMake) took 30 % off the draw time for 64 KB
+  more code. Look for those two names in the first profile. Source: `components/openrct2/CMakeLists.txt`,
+  commit `438fa6e`. Badge: yes (one thread 46 to 31 ms, 60 to 40 ms a scrolled picture). Belongs:
+  performance.md, compiler flags; diagnostics.md, reading a profile.
+- An engine that paints in independent pieces (columns, tiles, rows) may have had a thread pool upstream:
+  put it back as one helper task on the second core, fed from an atomic counter, with a `both(work, arg)`
+  call in the app. What it needs is a list worth checking in any engine: a lock on the port's own caches,
+  per-thread scratch for what was `thread_local` (a plugin has no TLS: two copies chosen by "am I the
+  helper"), globals that upstream writes while drawing (here a palette array), and text buffers. Prove it
+  on the PC: paint many views with one and two threads and compare, and run valgrind's DRD (it needs no
+  rebuild). Source: `core/rct_pair.h`, `port/app/rct_pair.c`, commit `c070c5d`. Badge: yes (scrolling 13 to
+  20 pictures a second at the same build, engine draw 57 to 35 ms). Belongs: performance.md, "the second
+  core".
+- A palette conversion of a whole picture does not get faster on two cores: 12.1 to about 10.5 ms. It
+  waits for PSRAM traffic. Source: commit `c070c5d`, the `convert 1|2` script command. Badge: yes.
+  Belongs: performance.md, beside the second core: "measure before you split a memory copy".
+- Measure a change with a switch in one run, not with two builds: script commands (`engine threads 1|2`,
+  `margin full|park`) around the same scripted scroll gave before and after 30 s apart on the same park.
+  A scripted scroll must move the view itself by a fixed step a picture (`engine scroll dx dy pictures`),
+  not hold a key: a key scrolls by game ticks, so a slow picture scrolls further and costs more. Source:
+  `port/plugin/rct_engine.cpp`, `scrollStep()`. Badge: yes. Belongs: testing.md, scripted measurements.
+- Before you optimise scrolling, read whether the engine already moves the kept picture and paints
+  strips. Here it did, and the cost was the strips: 25 column sessions for a strip of 24 pixels, each
+  walking tiles far outside it. A cull of those tiles gave only 2 to 9 % on the badge. Source: commit
+  `96b6995`, NOTES.md "Scrolling made faster". Badge: yes. Belongs: performance.md, dirty rectangles.
+- Two shots of "the same view" taken seconds apart differ where the game animates (a scrolling sign, the
+  date). Compare, then look at the box of the differing pixels before calling a fault. Source:
+  `host/badge/view-one.ppm`, `view-two.ppm` (not in git). Badge: yes. Belongs: testing.md, frame compare.
+- A static object with a destructor that a detached thread still waits on (a `std::condition_variable`)
+  hangs the PC test build at exit. Allocate it and never free it. And a text patch that strips
+  `thread_local` from "every file" also hit the port's own new file. Source: `core/rct_pair.cpp`. Badge:
+  no. Belongs: testing.md, the PC build; one line each.
+- Chrome can hold the badge's USB interface (a WebUSB page): every badgelink call then fails with
+  `USBError: [Errno 16] Resource busy`, for all sessions. `lsof /dev/bus/usb/<bus>/<dev>` names the
+  holder. Source: this session, 2026-12-26. Badge: yes. Belongs: shared-badge.md, faults.
+
 ## Open questions for the owner
 
 - The data on the card is the set for one park (Forest Frontiers, 36.5 MB of 357 MB). The whole `Assets`
   folder takes about 85 minutes over badgelink; by card reader it is a copy of `gamedata/classic/Assets`
   under the names in README.md. Do you want that, and when?
-- `com.annejan.rct` is not in AppFS (removed after the test round); the data, the pack and the saved
-  park `user/save/test1.sv6` are in `/sd/rct`. A playtest needs an install of `build/tanmatsu/application.bin`
-  and `build/tanmatsu/rct.plg` on the card (they belong together).
-- Scrolling the view is slow (5 to 18 pictures a second). Is that the next work, or first a playtest?
+- Release: the store's name and slug for a game that was tested with RollerCoaster Tycoon Classic's data
+  ("RollerCoaster Tycoon 2", `com.annejan.rct` now); whether "RollerCoaster Tycoon 2" may be the entry's
+  name at all (a trademark, as with the other ports); whether to release before there is sound, a
+  scenario list and a load window (0.1.0 opens one park, chosen by a text file).
+- The player must copy OpenRCT2's own `data` folder to the card. Its `g2.dat` and texts are GPL like the
+  engine and could come with the app as assets; its `object` folder (OpenRCT2/objects) has pictures whose
+  licence I did not establish, so 0.1.0 passes none of it on. Worth a look before the next release.
+- Scrolling: answered and done ("Scrolling made faster").
 - The engine saves the park by itself every 5 minutes (a gap of 3 s). Keep it, make it rarer, or off?
 - Sound: RCT2's `css*.dat` are 60 MB of music and effects. Effects only first?
 - A park larger than Forest Frontiers may not fit (7.9 MB is free with this one; Megaworld Park needs

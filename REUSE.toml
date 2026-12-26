@@ -1,0 +1,80 @@
+version = 1
+
+# RollerCoaster Tycoon 2 for Tanmatsu. See LICENSE for the overview. Source
+# files carry their own SPDX headers; this file covers the rest.
+#
+# `reuse lint` checks this repository (tools/reuse-check.sh). The submodules
+# (OpenRCT2, zlib, json, SDL and port-kit) are other repositories, with their
+# own licence files. `reuse lint` skips them. The entries for them below say
+# which licence the part in the app has.
+#
+# When more than one entry matches a file, the last one counts. So the
+# entries go from the whole to the part.
+
+# The notes, metadata and configuration.
+[[annotations]]
+path = [
+    "metadata/**",
+    "sdkconfigs/**",
+    "partition_tables/**",
+    "README.md",
+    "CHANGELOG.md",
+    "NOTES.md",
+    "SCOUT.md",
+    "scout/**",
+    "REUSE.toml",
+    ".gitmodules",
+    ".gitignore",
+    ".github/**",
+]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "MIT"
+
+# The licence overview, and the file for the app repository: the overview
+# and the full text of every licence (tools/mklicense.sh writes it).
+[[annotations]]
+path = ["LICENSE", "metadata/LICENSE"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Anne Jan Brouwer", "the authors of the licence texts"]
+SPDX-License-Identifier = "GPL-3.0-only AND GPL-3.0-or-later WITH GCC-exception-3.1 AND GPL-2.0-or-later AND MIT AND Zlib AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND ISC AND (Unlicense OR CC0-1.0)"
+
+# The icons are drawn by tools/mkicon.py from nothing: no game artwork.
+[[annotations]]
+path = "metadata/icon*.png"
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "CC0-1.0"
+
+# The submodules. Only the parts that go into the app are listed.
+
+# OpenRCT2 0.3.5.1: GPL version 3 (its licence.txt).
+[[annotations]]
+path = "components/openrct2/OpenRCT2/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2014-2021 OpenRCT2 developers"
+SPDX-License-Identifier = "GPL-3.0-only"
+
+[[annotations]]
+path = "components/openrct2/OpenRCT2/src/thirdparty/filesystem.hpp"
+precedence = "closest"
+SPDX-FileCopyrightText = "2018 Steffen Schuemann"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "components/openrct2/zlib/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "1995-2022 Jean-loup Gailly and Mark Adler"
+SPDX-License-Identifier = "Zlib"
+
+[[annotations]]
+path = "components/openrct2/json/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2013-2022 Niels Lohmann"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "components/openrct2/SDL/include/**"
+precedence = "closest"
+SPDX-FileCopyrightText = "1997-2025 Sam Lantinga"
+SPDX-License-Identifier = "Zlib"

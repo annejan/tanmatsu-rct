@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+# SPDX-License-Identifier: GPL-3.0-or-later
 # PC check of paint/rct_paint_bound.h: many views of three parks (four
 # directions of travel, four rotations, 40 places each) are drawn with the
 # port's tile test and as upstream; the pictures must be equal. Then the
