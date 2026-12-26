@@ -28,9 +28,12 @@ void rct_mix_close(void);
 // `frames` stereo frames at RCT_MIX_RATE. Never waits for the card.
 void rct_mix_render(int16_t* out, int frames);
 
-// One round of the work that may wait: opens and reads the music files,
-// loads effects. Returns 1 when there was work.
+// The reader's round: decodes the music files that play into their rings.
+// Returns 1 when there was work.
 int rct_mix_feed(void);
+// The slow task's step: opens one music file or moves in one (1 to 2 s on the
+// card), or loads one effect. A task of its own, so that the reader goes on.
+int rct_mix_feed_slow(void);
 
 typedef struct {
     unsigned effects_played;    // since the start

@@ -84,7 +84,21 @@ int main(int argc, char** argv) {
         const char* rest = line + used;
         for (; block < at; block++) {
             int16_t pcm[BLOCK * 2];
-            while (rct_mix_feed()) {
+            // RCT_SLOW_EVERY=n: the slow task gets one step in n blocks, as on a
+            // card that takes long; the reader runs at every block.
+            static int slow_every = -1;
+            if (slow_every < 0) {
+                slow_every = getenv("RCT_SLOW_EVERY") != NULL ? atoi(getenv("RCT_SLOW_EVERY")) : 0;
+            }
+            if (slow_every > 0) {
+                if (block % slow_every == 0) {
+                    rct_mix_feed_slow();
+                }
+                while (rct_mix_feed()) {
+                }
+            } else {
+                while (rct_mix_feed() || rct_mix_feed_slow()) {
+                }
             }
             rct_mix_render(pcm, BLOCK);
             fwrite(pcm, 4, BLOCK, out);

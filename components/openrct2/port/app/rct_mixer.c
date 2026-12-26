@@ -84,6 +84,7 @@ typedef struct {
     uint64_t seek_offset;
     // Written by the feeder.
     uint8_t     opened, failed, eof, started, primed;
+    uint8_t     busy;  // one of the two reading tasks works on it; the other one leaves it
     uint32_t    fed_epoch;
     FILE*       file;
     char*       io_buffer;
@@ -890,9 +891,29 @@ static uint32_t stream_decode(stream_t* s, int16_t* out, uint32_t frames) {
 }
 
 // One step for a music file. Opening a file and going to another place in it
-// can take long on the card, and the other files' rings empty meanwhile: with
-// `slow` false such a step is left for later and *waits is set.
-static bool stream_feed(stream_t* s, bool slow, bool* waits) {
+// take 1 to 2 s on the card while the game scrolls (some fifty reads of 4 KB
+// all over the file), and a ring holds 0.74 s: those steps are for the slow
+// task (`slow` true), the decoding of files that play for the reader.
+static bool stream_step(stream_t* s, bool slow);
+
+static bool stream_feed(stream_t* s, bool slow) {
+    rct_mix_lock();
+    const bool mine = s->used && !s->busy;
+    if (mine) {
+        s->busy = 1;
+    }
+    rct_mix_unlock();
+    if (!mine) {
+        return false;
+    }
+    const bool work = stream_step(s, slow);
+    rct_mix_lock();
+    s->busy = 0;  // also right after stream_close(): the place is empty then
+    rct_mix_unlock();
+    return work;
+}
+
+static bool stream_step(stream_t* s, bool slow) {
     rct_mix_lock();
     const bool     closing = s->closing;
     const uint32_t epoch   = s->seek_epoch;
@@ -906,8 +927,7 @@ static bool stream_feed(stream_t* s, bool slow, bool* waits) {
         return false;
     }
     bool work = false;
-    if (!slow && (!s->opened || epoch != s->fed_epoch)) {
-        *waits = true;
+    if (slow != (!s->opened || epoch != s->fed_epoch)) {
         return false;
     }
     if (!s->opened) {
@@ -985,36 +1005,21 @@ static void step_done(int64_t t0) {
     }
 }
 
-// The files that play are filled first. Only when their rings are full does
-// one file get its slow step (opened, or moved to another place): the rings
-// hold 0.7 s, and such a step took longer than that with nothing in stock.
-static bool streams_feed(void) {
-    bool work = false, waits = false;
+static bool streams_feed(bool slow) {
+    bool work = false;
     for (int i = 0; i < STREAMS; i++) {
         if (streams[i].used) {
             const int64_t t0 = rct_host_time_us();
-            if (stream_feed(&streams[i], false, &waits)) {
+            if (stream_feed(&streams[i], slow)) {
                 step_done(t0);
                 work = true;
+                if (slow) {
+                    break;  // one slow step, then the caller looks again
+                }
             }
         }
     }
-    if (work || !waits) {
-        return work;
-    }
-    static int next;
-    for (int n = 0; n < STREAMS; n++) {
-        stream_t* s = &streams[(next + n) % STREAMS];
-        if (s->used) {
-            const int64_t t0 = rct_host_time_us();
-            if (stream_feed(s, true, &waits)) {
-                step_done(t0);
-                next = (next + n + 1) % STREAMS;
-                return true;
-            }
-        }
-    }
-    return false;
+    return work;
 }
 
 // Makes room for `bytes` more: effects that nothing plays go, the one that
@@ -1101,8 +1106,6 @@ static bool effect_read(int id, effect_t* out) {
                         break;
                     }
                     have += (uint32_t)got;
-                    // A long effect takes a while to decode: the music goes on.
-                    streams_feed();
                 }
                 out->channels = (uint8_t)info.channels;
                 out->rate     = info.sample_rate;
@@ -1159,9 +1162,15 @@ int rct_mix_feed(void) {
     if (!ready) {
         return 0;
     }
-    bool work = streams_feed();
-    work      = effects_feed() || work;
-    return work;
+    return streams_feed(false);
+}
+
+// The slow task's step: one music file opened or moved, or one effect loaded.
+int rct_mix_feed_slow(void) {
+    if (!ready) {
+        return 0;
+    }
+    return streams_feed(true) || effects_feed();
 }
 
 // ---------------------------------------------------------------- start and end

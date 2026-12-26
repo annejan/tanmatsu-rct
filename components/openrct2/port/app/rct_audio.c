@@ -34,6 +34,7 @@ static const char TAG[] = "rct-audio";
 
 static SemaphoreHandle_t     lock;
 static volatile TaskHandle_t feeder;
+static volatile TaskHandle_t opener;
 static volatile bool         stopping, started;
 static int                   volume = -1;
 static atomic_bool           volume_dirty;
@@ -135,6 +136,21 @@ static void feeder_task(void* arg) {
     vTaskDelete(NULL);
 }
 
+// Opens music files and loads effects: slow work on the card that the reader
+// must not wait for. Below the painters, always.
+static void opener_task(void* arg) {
+    (void)arg;
+    while (!stopping) {
+        if (!rct_mix_feed_slow()) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+        } else {
+            taskYIELD();
+        }
+    }
+    opener = NULL;
+    vTaskDelete(NULL);
+}
+
 int rct_audio_volume(void) {
     if (volume < 0) {
         volume  = 60;
@@ -197,6 +213,13 @@ void rct_audio_start(void) {
         return;
     }
     feeder = handle;
+    handle = NULL;
+    if (xTaskCreatePinnedToCoreWithCaps(opener_task, "rct-sound2", FEEDER_STACK, NULL, FEEDER_PRIORITY, &handle, tskNO_AFFINITY,
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+        ESP_LOGE(TAG, "The task that opens the sound files did not start: no sound");
+    } else {
+        opener = handle;
+    }
     tpk_audio_set_volume(rct_audio_volume());
     if (tpk_audio_start(fill) != ESP_OK) {
         ESP_LOGE(TAG, "The codec did not start: no sound");
@@ -212,7 +235,8 @@ void rct_audio_stop(void) {
         started = false;
     }
     stopping = true;
-    for (int i = 0; i < 50 && feeder != NULL; i++) {
+    // The opener may be in the middle of a file: up to 5 s.
+    for (int i = 0; i < 500 && (feeder != NULL || opener != NULL); i++) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
