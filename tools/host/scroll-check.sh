@@ -14,7 +14,7 @@ set -u
 R=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$R/host/scroll"
 export XDG_CONFIG_HOME=$R/host/xdg0351 HOME=$R/host/xdg0351 RCT_STORE_PACK=$R/host/cmp/sprites.pak RCT_STORE_CACHE_KB=${RCT_STORE_CACHE_KB:-2048}
-cd "$R/host/pceng" || exit 1
+cd "$R/${RCT_PCENG:-host/pceng}" || exit 1
 for pad in ${PADS:-default 68 52 36 20 0}; do
     if [ "$pad" = default ]; then unset RCT_PAINT_PAD; else export RCT_PAINT_PAD=$pad; fi
     total=0; views=0

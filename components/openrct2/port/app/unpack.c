@@ -524,14 +524,14 @@ static bool unpack_stream(unpacker* u) {
     return u->files > 0 || fail(u, "the archive is empty");
 }
 
-static bool unpack_one(const char* folder, const char* name, void (*progress)(const char*, unsigned)) {
+static bool unpack_one(const char* source, const char* folder, const char* name, void (*progress)(const char*, unsigned), bool keep) {
     char      from[MAX_PATH], to[MAX_PATH];
     unpacker  none = {.name = name, .folder = folder};
     unpacker* u    = calloc(1, sizeof(*u));
     uint8_t*  mem  = aligned_alloc(LINE, 2 * BLOCK);
     bool      ok   = false;
 
-    const int n = snprintf(from, sizeof(from), "%s/%s", folder, name);
+    const int n = snprintf(from, sizeof(from), "%s/%s", source, name);
     if (!u || !mem) {
         fail(&none, "not enough memory");
     } else if (n < 0 || (size_t)n + 6 > sizeof(to)) {
@@ -564,6 +564,8 @@ static bool unpack_one(const char* folder, const char* name, void (*progress)(co
         if (progress) {
             progress(name, 100);
         }
+    }
+    if (ok && !keep) {
         memcpy(to, from, (size_t)n);
         memcpy(to + n, ".done", 6);
         unlink(to);  // FAT cannot rename over a file
@@ -592,13 +594,18 @@ static bool find_archive(const char* folder, char* name, size_t size) {
     return name[0] != 0;
 }
 
+bool rct_unpack_archive_kept(const char* source, const char* name, const char* folder, void (*progress)(const char* name, unsigned percent)) {
+    last_error[0] = 0;
+    return unpack_one(source, folder, name, progress, true);
+}
+
 int rct_unpack_archives(const char* folder, void (*progress)(const char* name, unsigned percent)) {
     char name[256];
     int  count    = 0;
     last_error[0] = 0;
     // The folder is read again each time: the rename changes it.
     while (find_archive(folder, name, sizeof(name))) {
-        if (!unpack_one(folder, name, progress)) {
+        if (!unpack_one(folder, folder, name, progress, false)) {
             return -1;
         }
         count++;

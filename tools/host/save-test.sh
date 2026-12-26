@@ -13,8 +13,8 @@ rm -f "$R/host/conv/"*
 export XDG_CONFIG_HOME=$R/host/xdg0351 HOME=$R/host/xdg0351 RCT_STORE_PACK=$R/host/conv/sprites.pak
 for pair in "ff:forest frontiers.sea" "mw:megaworld park.sea"; do
     k=${pair%%:*}; f=${pair#*:}
-    (cd "$R/host/pceng" && RCT_SAVE_TEST="$R/host/conv/$k.sv6" taskset -c 3 ./openrct2-cli screenshot "$R/gamedata/classic/Assets/$f" "$R/host/conv/$k.scenario.png" 800 480 2>&1 | grep "save test")
-    (cd "$R/host/pceng" && taskset -c 3 ./openrct2-cli screenshot "$R/host/conv/$k.sv6" "$R/host/conv/$k.new.png" 800 480 >/dev/null 2>&1)
+    (cd "$R/${RCT_PCENG:-host/pceng}" && RCT_SAVE_TEST="$R/host/conv/$k.sv6" taskset -c 3 ./openrct2-cli screenshot "$R/gamedata/classic/Assets/$f" "$R/host/conv/$k.scenario.png" 800 480 2>&1 | grep "save test")
+    (cd "$R/${RCT_PCENG:-host/pceng}" && taskset -c 3 ./openrct2-cli screenshot "$R/host/conv/$k.sv6" "$R/host/conv/$k.new.png" 800 480 >/dev/null 2>&1)
     (cd "$R/host/pc0351" && taskset -c 3 ./openrct2-cli screenshot "$R/host/conv/$k.sv6" "$R/host/conv/$k.old.png" 800 480 >/dev/null 2>&1)
     r=$(python3 -I -c "
 import sys

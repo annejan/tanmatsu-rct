@@ -20,7 +20,15 @@ extern "C" {
 #define RCT_PLUGIN   RCT_GAME_DIR "/rct.plg"
 // The same file where the app repository installs it, with the app. This
 // one is tried first.
-#define RCT_PLUGIN_STORE RCT_SD_MOUNT "/apps/com.annejan.rct/rct.plg"
+#define RCT_STORE_DIR    RCT_SD_MOUNT "/apps/com.annejan.rct"
+#define RCT_PLUGIN_STORE RCT_STORE_DIR "/rct.plg"
+// OpenRCT2's own data (g2.dat, the texts, the objects and a list of them),
+// made by tools/make-openrct2-data.py: the app repository puts the archive
+// in RCT_STORE_DIR with the app, a player may put it in RCT_GAME_DIR. It is
+// unpacked to RCT_GAME_DIR/openrct2 when that folder's version.txt is not
+// RCT_DATA_VERSION, which is DATA_VERSION of the tool.
+#define RCT_DATA_ARCHIVE "rct-openrct2.tgz"
+#define RCT_DATA_VERSION "0.3.5.1-1"
 
 // Shows a message and goes back to the launcher. Does not return.
 typedef void (*rct_fatal_fn)(const char* message);

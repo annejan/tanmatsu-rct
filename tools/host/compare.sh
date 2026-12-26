@@ -2,13 +2,13 @@
 # SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
 # SPDX-License-Identifier: GPL-3.0-only
 # The pixel comparison: three parks drawn by the patched PC build
-# (host/pceng) against upstream's pictures (host/cmp/<park>.old.png), first
+# (host/pceng, or $RCT_PCENG) against upstream's pictures (host/cmp/<park>.old.png), first
 # with a new pack file, then twice with the pack of the run before.
 set -u
 R=$(cd "$(dirname "$0")/../.." && pwd)
 export XDG_CONFIG_HOME=$R/host/xdg0351 HOME=$R/host/xdg0351 RCT_STORE_PACK=$R/host/cmp/sprites.pak RCT_STORE_CACHE_KB=${RCT_STORE_CACHE_KB:-2048}
 rm -f "$RCT_STORE_PACK" "$RCT_STORE_PACK.idx"
-cd "$R/host/pceng" || exit 1
+cd "$R/${RCT_PCENG:-host/pceng}" || exit 1
 bad=0
 for round in new kept kept-again; do
   for p in "ff:forest frontiers.sea" "dh:diamond heights.sea" "mw:megaworld park.sea"; do

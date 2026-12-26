@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "badge_hid_host.h"
 #include "bsp/device.h"
@@ -186,11 +187,88 @@ static void unpack_progress(const char* name, unsigned percent) {
         return;
     }
     last = now;
-    rct_screen_progress("Unpacking the game's files. This is done once and takes some minutes.", name, percent);
+    rct_screen_progress("Unpacking files on the SD card. This is done once and takes some minutes.", name, percent);
+}
+
+// True when RCT_GAME_DIR/openrct2 is the data of this build of the app.
+static bool data_is_current(void) {
+    char  have[32] = "";
+    FILE* f        = fopen(RCT_GAME_DIR "/openrct2/version.txt", "r");
+    if (f != NULL) {
+        if (fscanf(f, "%31s", have) != 1) {
+            have[0] = 0;
+        }
+        fclose(f);
+    }
+    return strcmp(have, RCT_DATA_VERSION) == 0;
+}
+
+static bool copy_file(const char* from, const char* to) {
+    FILE* in  = fopen(from, "rb");
+    FILE* out = in != NULL ? fopen(to, "wb") : NULL;
+    bool  ok  = out != NULL;
+    if (ok) {
+        static char block[4096];
+        size_t      n;
+        while ((n = fread(block, 1, sizeof(block), in)) > 0) {
+            ok = ok && fwrite(block, 1, n, out) == n;
+        }
+        ok = ok && !ferror(in);
+    }
+    if (out != NULL) {
+        ok = fclose(out) == 0 && ok;
+    }
+    if (in != NULL) {
+        fclose(in);
+    }
+    if (!ok && out != NULL) {
+        unlink(to);
+    }
+    return ok;
+}
+
+// The list of OpenRCT2's objects comes with them (openrct2/objects.idx, made
+// on a PC): the engine needs minutes for it on the badge. It reads the list
+// in the user folder, and makes its own there when the object folder is
+// not the one that the list was made for.
+static void prepare_object_list(bool fresh) {
+    char user[96], list[112];
+    snprintf(user, sizeof(user), "%s/user", rct_host_data_dir());
+    snprintf(list, sizeof(list), "%s/objects.idx", user);
+    // fresh: the objects were unpacked at this start, so an older list is
+    // not theirs.
+    if ((exists(list) && !fresh) || !exists(RCT_GAME_DIR "/openrct2/objects.idx")) {
+        return;
+    }
+    mkdir(user, 0777);
+    const bool ok = copy_file(RCT_GAME_DIR "/openrct2/objects.idx", list);
+    ESP_LOGI(TAG, "The list of objects that came with OpenRCT2's data: %s", ok ? "copied to the user folder" : "could not be copied");
 }
 
 static void prepare_files(void) {
-    const int unpacked = rct_unpack_archives(RCT_GAME_DIR, unpack_progress);
+    // OpenRCT2's own data. The archive that came with the app stays where
+    // the app repository put it, and is unpacked when the card has another
+    // version of the data or none; version.txt is the last file in it, so an
+    // unpacking that was cut short is done again. A copy that the player put
+    // in the game's folder is unpacked like every archive there.
+    mkdir(RCT_GAME_DIR, 0777);
+    int  unpacked = 0;
+    bool fresh    = false;
+    if (data_is_current()) {
+        if (exists(RCT_GAME_DIR "/" RCT_DATA_ARCHIVE)) {
+            unlink(RCT_GAME_DIR "/" RCT_DATA_ARCHIVE ".done");
+            rename(RCT_GAME_DIR "/" RCT_DATA_ARCHIVE, RCT_GAME_DIR "/" RCT_DATA_ARCHIVE ".done");
+        }
+    } else if (exists(RCT_GAME_DIR "/" RCT_DATA_ARCHIVE)) {
+        fresh = true;
+    } else if (exists(RCT_STORE_DIR "/" RCT_DATA_ARCHIVE)) {
+        fresh    = true;
+        unpacked = rct_unpack_archive_kept(RCT_STORE_DIR, RCT_DATA_ARCHIVE, RCT_GAME_DIR, unpack_progress) ? 1 : -1;
+    }
+    if (unpacked >= 0) {
+        const int more = rct_unpack_archives(RCT_GAME_DIR, unpack_progress);
+        unpacked       = more < 0 ? more : unpacked + more;
+    }
     if (unpacked < 0) {
         static char text[320];
         snprintf(text, sizeof(text),
@@ -255,14 +333,16 @@ static void prepare_files(void) {
     }
     if (missing) {
         snprintf(text + n, sizeof(text) - n,
-                 "\nCopy the content of the folder \"data\" of OpenRCT2 0.3.5.1 (any system's download) to the folder\n"
-                 RCT_FOLDER "/openrct2\non the SD card. The README says where to get it:\nhttps://github.com/annejan/tanmatsu-rct");
+                 "\nThey come with the app, in " RCT_DATA_ARCHIVE ". Install the app again from the app repository, or\n"
+                 "copy that file from the app's release page to the folder " RCT_FOLDER " on the SD card:\n"
+                 "https://github.com/annejan/tanmatsu-rct/releases");
         fatal(text);
     }
     mkdir(RCT_GAME_DIR "/user", 0777);
     static char user[96];
     snprintf(user, sizeof(user), "%s/user", dir);
     mkdir(user, 0777);
+    prepare_object_list(fresh);
 }
 
 #ifndef RCT_RELEASE
