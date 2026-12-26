@@ -575,6 +575,59 @@ entry, release notes, pull request text, and `OWNER-COMMANDS.md` with the comman
 - Not done: the CI run (no repository yet), so the CI pair was never on the badge; a person has not
   seen the release build; an install through the launcher's store client.
 
+## The long badge slot (2026-12-26, 21:52 to 23:24)
+
+Logs and pictures: `host/badge/r/` (`n1-log.txt`, `soak-log1..3.txt`, `x-log1..2.txt`, `y-log.txt`,
+`z-log.txt`, `z2-log.txt`, `sheet-long-slot.png`).
+
+**Music (run n1, debug build with the second sound task).** 0 empty blocks, lowest ring 4,352 of 16,384
+frames, 6 music files asked for, none refused, while four rides played and the view scrolled (10.2 to
+10.4 pictures a second). The host's microphone at volume 100: up to -43.0 dBFS with its strongest
+frequency moving between 990 and 1,510 Hz, against -47 to -51 dBFS at 371 Hz before the start. So the
+speaker plays; what it sounds like nobody judged.
+
+**Soak, 24.4 minutes of park time over three starts, no fault.** No "Unable", no failed allocation, no
+crash; 0 empty blocks and 0 refused in all three; PSRAM lowest 1.7 MB free (an autosave), internal RAM
+steady at 273 to 277 KB.
+- Bumbly Beach 9.1 min: 72 scrolls, 6.1 to 12.8 pictures a second, median 11.9; longest gap 4.2 s.
+- "New Game", Forest Frontiers 5.3 min: 20 scrolls, median 12.1 (the park's window was open over the
+  view; 28.8 without it in run r), a save in 3.1 s.
+- Load of `bb-test.sv6` 9.4 min: 81 scrolls, median 30.2. That save's view is at the map's empty edge
+  (`soak-end` in the sheet), so this part was light. The soak is shorter than the 30 minutes asked
+  for and only its first part was a busy view.
+
+**Two faults, both about OpenRCT2's own `object` folder.**
+1. The card had 372 of its 2,144 files: the set of the one-park archive. My list for the card reader
+   left the folder out. Every park outside the first two failed with "Object not found" and the title
+   screen (Leafy Lake; Crazy Castle from the RollerCoaster Tycoon 2 folder). The 139 parks of the list
+   had been shown, not opened.
+2. With the whole folder on the card (one archive of 1.5 MB, unpacked by the app in 277 s) the engine
+   makes its list of objects at the next start: 0.6 s an object, 17 minutes. The port kit's stall
+   detector ended the app after 240 s without progress, at every start (fixed: the list reports every
+   20 files and that is progress). Then, at object 1,520 of 2,144, an allocation of 13.6 MB failed and
+   the engine stopped with `std::bad_alloc`. So **the badge cannot make this list**; which object asks
+   for 13.6 MB is not known yet.
+
+The way out that worked: the list made on the PC. `openrct2-cli scan-objects` of the PC build of the
+patched engine, in a `bwrap` sandbox where the folders are at the badge's paths (`/sd/rct/openrct2`,
+`/sd/rct/user`), with `RCT_LIGHT_SCAN=1` and `language = en-GB`: 0.07 s, `objects.idx` of 339,715 bytes
+(`host/idx/objects.idx`; the command is in `host/scripts/bwrap-cmd.txt`). Its head has the same layout
+as the badge's (count, sizes 0, path checksum). Copied to `/sd/rct/user/objects.idx`, the badge took it
+as up to date and Leafy Lake came up 45 s after the start (2.5 MB of sprites written). The same file is
+in `/sd/rct/rct2/user/` now; the RollerCoaster Tycoon 2 folder was not run again after that.
+
+**RollerCoaster Tycoon 2's folder (`data.txt` = `rct2`).** The first start made that edition's lists
+(objects 159 s for the 375 files then on the card, track designs 56 s, parks 5 s) and a sprite cache;
+effects came from `css1.dat`, and a WAV music file opened in 37 ms (a Vorbis file: 0.9 to 2.9 s). Crazy
+Castle and Six Flags Magic Mountain both ended on the title screen with the window of missing objects
+(fault 1). So the edition is still unproven on the badge, and the "too large" message was only shown
+with the test file.
+
+**The release pair** (app 773,024 bytes, crc32 0x38496d2d; `rct.plg` 5,344,448 bytes, in
+`/sd/apps/com.annejan.rct/` and `/sd/rct/`) is installed. It was started once: after 75 s the release
+ELF's code was running (`badge_recover` matched it) and `last.txt` had been written again 30 s after
+the start, which the app does when the park is on the panel.
+
 ## State on 2026-12-26, 16:20
 
 - On the badge since 17:33: the debug build with the music fix (app crc32 0xa1aace86) and its `rct.plg`
@@ -902,6 +955,26 @@ entry, release notes, pull request text, and `OWNER-COMMANDS.md` with the comman
   engine loop (a position past the file's end, reported back before the file was open), not a lack of
   places. A stream that is not open yet must report a position that the engine can live with. Source:
   `patch_engine.py` (RideAudio.cpp), run r. Badge: the count yes, the fix not yet. Belongs: audio.md.
+- A list of files for a card copy must be checked against what a park outside the test set needs. The
+  card had the game's files in full and the engine's own object folder still pruned for one park; the
+  scenario list showed 139 parks and only two could open. Open a park that was never opened before, in
+  every slot that follows a data change. Source: run y, `y-log.txt`. Badge: yes. Belongs: SKILL.md,
+  game data.
+- An engine's first-start index can be far out of reach on the badge and trivial on the PC: 2,144
+  objects took 17 minutes and then an allocation of 13.6 MB failed; the PC made the same file in 0.07 s.
+  Make it on the PC at the badge's paths (`bwrap --dir /sd/... --ro-bind`), with the same scan rules,
+  and compare the file's head with one the badge wrote. Source: `host/scripts/bwrap-cmd.txt`,
+  `rct_port.h` (`gRctLightScan`). Badge: yes (accepted, a new park opened). Belongs: sd-card.md.
+- The stall detector must count a long job's own progress: a 17 minute list with no picture was ended
+  every 240 s, a start loop. Source: `rct_app.c` (`rct_host_loading`), `z-log.txt`. Badge: yes. Belongs:
+  port kit (tpk_crashlog), SKILL.md.
+- When the console is silent after a run, the launcher may be running: `badge_recover` says "another
+  app runs" and `badgelink_mode` then works. Source: this slot, twice. Badge: yes. Belongs: the tanmatsu
+  MCP tools' notes.
+- Split slow card work from the task that must keep a ring full: opening a Vorbis file took 0.9 to 2.9 s
+  (seventy small reads all over the file), a WAV file 37 ms. A second low-priority task for opening,
+  seeking and effect loads took the empty blocks from 76 to 0. Source: `rct_mixer.c`
+  (`rct_mix_feed_slow`), run n1. Badge: yes. Belongs: audio.md.
 
 ## Open questions for the owner
 
