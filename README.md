@@ -55,10 +55,14 @@ This repository and the app do not include game data. You need your own copy of 
   (28 MB) from the game's folder. For sound, copy `Data/css1.dat` (the effects, 5 MB) and the other
   `Data/css*.dat` too (the music: 443 MB of WAV files, so use a card reader). Checked on a PC with the
   GOG Triple Thrill Pack: four parks give the same picture as with RollerCoaster Tycoon Classic's
-  files, and the effects and music play. Not tried on the badge. Its large parks (the Six Flags
-  parks) need more memory than the badge has.
-- **RollerCoaster Tycoon Classic** (GOG or Steam) keeps everything in one folder `Assets`: copy `g1.dat`
-  to `Data`, the `.pob` files to `ObjData` and the `.sea` files to `Scenarios`. For sound, copy the
+  files, and the effects and music play. **Not tried on the badge yet.** Its large parks (the Six
+  Flags parks) need more memory than the badge has: the game says "Not enough memory for this park"
+  and shows the title screen.
+- **RollerCoaster Tycoon Classic** ([GOG](https://www.gog.com/game/rollercoaster_tycoon_classic) or
+  Steam) keeps everything in one folder `Assets` in the game's folder (a GOG installer for Windows
+  unpacks on any system with `innoextract`): copy `g1.dat` to `Data`, the 1,911 `.pob` files to
+  `ObjData` (162 MB) and the 138 `.sea` files to `Scenarios` (81 MB). Use a card reader: 357 MB takes
+  over an hour over USB. For sound, copy the
   110 `.ogg` files to `Data` (50 MB; the 66 that are not named `css…` are the effects, 1 MB). This is
   the edition that was tested.
 - **OpenRCT2's data folder**: take the folder `data` from the
