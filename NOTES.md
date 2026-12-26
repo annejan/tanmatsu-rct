@@ -541,6 +541,25 @@ entry, release notes, pull request text, and `OWNER-COMMANDS.md` with the comman
 - Not done: the CI run (no repository yet), so the CI pair was never on the badge; a person has not
   seen the release build; an install through the launcher's store client.
 
+## State on 2026-12-26, 16:20
+
+- On the badge: the debug build of `ce5124d` with its `rct.plg` (the park switch, the fast list of parks,
+  the plain toolbars; without the music fix of `RideAudio.cpp`). `last.txt` names Bumbly Beach.
+- Built, not yet on the badge: the debug pair and the release pair with the music fix
+  (`build/tanmatsu`, `build/tanmatsu-release`; the release pair is also in
+  `~/Projects/tanmatsu-rct-store/com.annejan.rct/`).
+- Ready to run: `host/scripts/m1.txt` (90 s: does the count of music files asked for drop),
+  `soak1..3.txt` with `autotest2400.txt` (35 minutes: Bumbly Beach, New Game to Forest Frontiers, a save,
+  a load of `bb-test.sv6`), and `data.txt` = `rct2` for the RollerCoaster Tycoon 2 folder on the card
+  (its first start writes a new sprite cache: minutes).
+- Not verified today, besides the list below: the music fix, the release pair, a soak of this code, the
+  RollerCoaster Tycoon 2 folder on the badge, the bar on the start screen while a list is made (no
+  picture was taken of it), the "no music on the card" window, `seethrough.txt`, `data.txt`. The
+  per-pixel change gave no gain that one run could show.
+- Only a person can check: sound from the speaker (also after a park change), the look of the plain
+  toolbars, the pointer's feel, a ride built and opened, whether the 30 s for another park is
+  acceptable, whether the music still stops for a moment while the view scrolls.
+
 ## Not verified
 
 - Play by a person: no ride was built, no guest was in the park (the scenario starts closed), no month
