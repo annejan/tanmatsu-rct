@@ -163,8 +163,16 @@ engine save test1 (the fault)           power                              endlo
 
 The build of 25 December 19:05 (`7b897ed`: `application.bin` 891,056 bytes with its `rct.plg`), started by
 the owner at the badge. Their words: "It says The Settelers II (Return bla .. )" and "Loading the park ...
-it loaded the park". So a park loaded for a person, on the panel, for the first time. What they did in the
-park is not known here.
+it loaded the park". So a park loaded for a person, on the panel, for the first time.
+
+Later, about the same build: "I exited cleanly after playing a bit wit hkbd and mouse". So a person used
+the built-in keyboard and a USB mouse in the park, and the exit to the launcher was clean. They gave no
+detail on scrolling, on building or on the size of the text: those stay open, as does which key or button
+they left with.
+
+After that the broker installed the pair of `07d4c40` (the heading fix below): the app in AppFS with crc32
+0x1f06b114, and `rct.plg` of 5,256,768 bytes on the card at 01:23 badge time. That pair has not been
+started yet, so the new heading was not seen on the panel.
 
 The wrong name was the heading of the start screen, left from the sibling port
 (`port/app/rct_screen.c`: "The Settlers II (Return to the Roots)"). It is "RollerCoaster Tycoon 2
@@ -179,9 +187,9 @@ have yet.
 
 - Play by a person: no ride was built, no guest was in the park (the scenario starts closed), no month
   passed. The longest run had the park on the panel for 580 s.
-- The real USB mouse and the real keys: the script's events enter after the USB and keyboard drivers, so
-  those drivers, the pointer's speed and the feel are not tested. The real power button is not tested
-  (the script sends the same event).
+- The real USB mouse and the real keys worked for the owner (playtest of 2026-12-26, no detail). Not
+  known: the pointer's speed and feel, whether scrolling and building were tried, whether the text can be
+  read, and whether the exit was by the power button.
 - A saved park is read by upstream's PC build with the same picture (`tools/host/save-test.sh`, Forest
   Frontiers and Megaworld Park, PC only). The original game did not read one.
 - A park with guests and rides in it: the update time (1.1 ms now) and the entity memory will be higher.
