@@ -348,6 +348,105 @@ are in the hand-over folder `~/Projects/tanmatsu-rct-store/com.annejan.rct/` (sh
 24e5d58e…); they were built before this commit, so the build's name in them ends in `-dirty`. The
 owner's CI builds the pair that is published.
 
+## Another park, a busy park's scrolling, the game's own files (2026-12-26, afternoon)
+
+The task: switch parks from the game's own windows, make a busy park scroll faster, look at the refused
+sounds, the first screen of a new player, the original RollerCoaster Tycoon 2 files, a soak.
+
+### Another park by a restart of the app
+
+A load fits in the memory of a fresh start (9.0 MB free, a load's peak is 5.5 MB) and not beside a
+running park. So `context_load_park_from_file()`, where every load that the player chooses passes
+(scenario list, load window, also from the title screen), calls `RctSwitchPark()`
+(`port/plugin/rct_engine.cpp`): autosave of the park that is left (`game_autosave()`, done before the
+restart), the choice in `user/next.txt`, sound stopped, `esp_restart()`. The launcher's choice of app
+stays in RTC memory, so the same app starts and opens the choice. The engine's own question about saving
+comes first where upstream asks it (New Game and Load Game from a park).
+
+What the app opens at a start, in this order: `user/next.txt` (removed when read), `user/last.txt` (the
+park that was on the panel last; renamed to `last.trying` while it loads and written again when the park
+is on the panel, so a park that cannot load is tried once), `start.txt` when its file exists, else the
+title screen. A chosen file that does not exist makes no restart: the game shows its own error in the
+park that is open.
+
+On the badge (debug builds, scripts `host/scripts/sw1..3.txt`, `t1.txt`, `t2.txt`; logs `host/badge/sw1-log*.txt`,
+`host/badge/t/`):
+
+| Step | Result |
+|---|---|
+| Bumbly Beach, "New Game", click on Forest Frontiers | autosave 3.5 s, restart, first picture 24 s after the restart |
+| Forest Frontiers, `save sw-test` (2.5 s), load of the save `bb-test.sv6` | autosave 2.6 s, restart, park on the panel after 26 s, 233 guests |
+| No park named (`last.txt` and `start.txt` name files that are not there) | title screen after 8 s, 12.1 MB free |
+| Title screen, a file that is not there | "Unable to open", the game's error window, no restart |
+| Title screen, "Start New Game", click on Bumbly Beach | restart, park on the panel after 27 s |
+
+A test run goes on over a restart: the time limit travels in RTC memory, the scripts `script.txt`,
+`script2.txt`, `script3.txt` run in turn, and three logs are kept (`rct-log.txt`, `.old.txt`, `.old2.txt`).
+
+A park that does not fit: `std::bad_alloc` in a load leads to the title screen with "Not enough memory for
+this park" (patch of `Context.cpp`). A debug build takes memory away before the load when `hog.txt` holds
+a number of megabytes, to try that without a large park's files.
+
+### Where a scroll's time goes: the see-through toolbars
+
+Bumbly Beach's ride row scrolled at 7 to 10 pictures a second, Forest Frontiers at 23 to 31. On the PC the
+strip of 24 pixels that a step uncovers costs 0.4 million instructions in both parks
+(`RCT_VIEW=4230,-348 RCT_SCROLL_BENCH=24,0,61,`), a whole picture of the ride row 11.6 million. The rest
+of a step is not in that measurement: `viewport_shift_pixels()` paints the view again under every
+see-through window at every step, and both toolbars are see-through windows over the full width. Those
+two strips of 800 pixels (28 and 32 high) cost 5.4 million instructions a step in Bumbly Beach and 4.5
+million in Forest Frontiers (the bench's mode `bars`): thirteen times the strip itself.
+
+Two changes:
+
+- The toolbars get a plain background (`gRctOpaqueToolbars`, patches of `TopToolbar.cpp` and
+  `GameBottomToolbar.cpp`). A window that is not see-through hides the view under it, so nothing is
+  painted there, in a scroll or when a guest walks under it. `seethrough.txt` on the card that begins
+  with "y" gives upstream's look back.
+- The painter looks 2,128 pixels below every rectangle (`PaintSessionGenerateRotate`): the highest thing
+  any map can hold. `paint/rct_paint_bound.h` now follows the park: its highest element and entity plus
+  room (648 pixels in Bumbly Beach). After a game action, outside a park in play and with the virtual
+  floor it is upstream's value again until 20 game updates passed without an action. On the PC that
+  takes 1.5 million instructions off the two toolbar strips (5.4 to 3.9) and 0.5 off a whole picture.
+  1,920 views of three parks and 160 of Bumbly Beach are equal to upstream's, with one and with two
+  threads (`tools/host/scroll-check.sh` with `RCT_BOUND_NOW=1`); a value 96 pixels lower shows as 151
+  wrong pixels in that test, so the test can fail.
+
+Also tried: the files that paint rides, shops and vehicles at `-O2` (16 KB more plugin). No gain seen on
+the badge (7.0 to 8.6 pictures a second in the ride row, before the two changes above); kept, it is where
+a busy park paints.
+
+### The original RollerCoaster Tycoon 2 files (PC only)
+
+The owner's GOG "Triple Thrill Pack" (`gamedata/rct2/`, unpacked with innoextract, never run): `Data/g1.dat`
+17 MB, `ObjData` 187 MB (2,122 `.DAT`), `Scenarios` 28 MB (57 `.SC6`), `Data/css*.dat` 443 MB (css1.dat the
+effects, the others music as WAV, 22,050 Hz).
+
+- Crazy Castle, Electric Fields, Dusty Greens and Amity Airfield give the same picture from the RCT2 files
+  as from RollerCoaster Tycoon Classic's (0, 0, 0 and 3 pixels differ of 384,000), the same pack of
+  sprites to the byte and the same peak memory (44.7 against 44.2 MB RSS for Crazy Castle).
+- The mixer test passes with RCT2's `css1.dat` and WAV music (`test-mixer` with `gamedata/rct2/Data`).
+- `g1.dat` differs between the editions and the objects are the same in two formats (`.DAT`, `.pob`), so the
+  two do not share a folder: `data.txt` in `/sd/rct` names a folder in it (`rct2`) with `Data`, `ObjData`,
+  `Scenarios`; saves and the sprite cache of that edition go to its own `user` folder.
+- Six Flags Magic Mountain takes 52.4 MB RSS on the PC against 38.6 for Bumbly Beach: it will not fit.
+- WAV music needs no decoder, so RCT2's music costs the badge less than Classic's `.ogg` (0.15 to 0.25 s of
+  a core each second for one Vorbis file); it is 437 MB on the card against 50 MB.
+- The game plays without music files: the first time a park asks for one that is missing, a window says
+  so once (`user/no-music.txt` remembers it).
+
+### What a new player meets
+
+The first screen lists the files and folders that are missing, the game's (`Data/g1.dat`, `ObjData`,
+`Scenarios`) and OpenRCT2's (`openrct2/g2.dat`, `language`, `object`), and says where each comes from. The
+default volume stays 60 % (the same as the Theme Hospital port); 15 % was a night setting in `volume.txt`.
+
+The licence of OpenRCT2's `object` folder: the repository OpenRCT2/objects has a file `LICENCE` with the
+text of CC BY 4.0 and no word on what it covers; its README says "Contains objects from RollerCoaster
+Tycoon 1, RollerCoaster Tycoon 2 and their expansion packs", and 422 of its files are `.parkobj` archives
+with an `images.dat`. The pictures of the original games are not OpenRCT2's to license. Not settled: the
+app passes none of it on, as before.
+
 ## Release 0.1.0, prepared (2026-12-26)
 
 Not published: no remote, no push, no tag. The hand-over is `~/Projects/tanmatsu-rct-store/` (the store
