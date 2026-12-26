@@ -31,6 +31,21 @@ precedence = "closest"
 SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
 SPDX-License-Identifier = "MIT"
 
+# stb_vorbis by Sean Barrett, copied from https://github.com/nothings/stb:
+# the decoder for the sound files of RollerCoaster Tycoon Classic.
+[[annotations]]
+path = ["components/openrct2/stb/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2007-2024 Sean Barrett and the stb_vorbis contributors"
+SPDX-License-Identifier = "MIT OR Unlicense"
+
+# The scenes of the mixer test.
+[[annotations]]
+path = ["tools/host/mixer-scene-*.txt"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 Anne Jan Brouwer"
+SPDX-License-Identifier = "MIT"
+
 # The licence overview, and the file for the app repository: the overview
 # and the full text of every licence (tools/mklicense.sh writes it).
 [[annotations]]

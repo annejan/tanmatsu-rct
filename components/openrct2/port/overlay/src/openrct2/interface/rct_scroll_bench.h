@@ -21,9 +21,29 @@
 #    include "../core/rct_pair.h"
 #    include "../paint/rct_paint_bound.h"
 #    include "../Game.h"
+#    include "../object/MusicObject.h"
+#    include "../object/ObjectManager.h"
+#    include "../ride/Ride.h"
 
 static void RctScrollBench(rct_viewport& viewport, rct_drawpixelinfo& dpi)
 {
+    // RCT_RIDES: the park's rides and the music files they play, to know
+    // which sound files a park needs on the card.
+    if (getenv("RCT_RIDES") != nullptr)
+    {
+        auto& objManager = OpenRCT2::GetContext()->GetObjectManager();
+        for (auto& ride : GetRideManager())
+        {
+            std::printf(
+                "ride %d: type %d, status %d, music %s, style %d:", static_cast<int>(ride.id), static_cast<int>(ride.type),
+                static_cast<int>(ride.status), (ride.lifecycle_flags & RIDE_LIFECYCLE_MUSIC) ? "on" : "off",
+                static_cast<int>(ride.music));
+            auto musicObj = static_cast<MusicObject*>(objManager.GetLoadedObject(ObjectType::Music, ride.music));
+            for (size_t i = 0; musicObj != nullptr && i < musicObj->GetTrackCount(); i++)
+                std::printf(" %s", musicObj->GetTrack(i)->Name.c_str());
+            std::printf(" (%s)\n", musicObj != nullptr ? std::string(musicObj->GetIdentifier()).c_str() : "no object");
+        }
+    }
     const char* text = getenv("RCT_SCROLL_BENCH");
     if (text == nullptr)
         return;

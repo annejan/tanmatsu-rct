@@ -69,6 +69,28 @@ void rct_host_both(void (*work)(void* arg, int part), void* arg);
 // 1 in the task that runs part 1, else 0.
 int  rct_host_pair_self(void);
 
+// Sound (port/app/rct_mixer.c). A channel is a number; 0 is "none", and every
+// call takes a channel that has ended. Volume: 0 to 128. The pan is a gain for
+// the left and for the right side, 32768 is full. Rate: 65536 is the sound's
+// own speed. Group: 0 effects, 1 ride music, 2 title music.
+uint32_t rct_host_snd_effect(int id, int loop, int delete_when_done);
+// A music file, played from the card. A name that ends in ".dat" may be a
+// file with the same name that ends in ".ogg".
+uint32_t rct_host_snd_file(const char* path, int loop);
+void     rct_host_snd_stop(uint32_t channel);
+void     rct_host_snd_volume(uint32_t channel, int volume);
+void     rct_host_snd_pan(uint32_t channel, int left, int right);
+void     rct_host_snd_rate(uint32_t channel, uint32_t rate);
+void     rct_host_snd_group(uint32_t channel, int group);
+int      rct_host_snd_playing(uint32_t channel);
+// The place in a music file, in bytes as the engine counts them: the bytes
+// of the file's own sound data, and for an .ogg file two bytes a frame (the
+// 8-bit stereo of the original files).
+uint64_t rct_host_snd_offset(uint32_t channel);
+int      rct_host_snd_seek(uint32_t channel, uint64_t offset);
+uint64_t rct_host_snd_length(const char* path);
+// The gains of the groups: 32768 is full. Effects, and both kinds of music.
+void     rct_host_snd_gains(int effects, int music);
 // The engine's entry (port/plugin/rct_entry.cpp), named in the plugin's head.
 int rct_engine_main(void);
 

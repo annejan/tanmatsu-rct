@@ -524,6 +524,40 @@ static size_t RepeatSize(const uint8_t* src, size_t srcLength)
                     }
 """, 1),
     ],
+    # --- Sound: a music track is a file on the card, played from there ---
+    # Its length is counted as the engine counts a place in it, also for an
+    # .ogg file of RollerCoaster Tycoon Classic (port/plugin/rct_sound.cpp).
+    "src/openrct2/object/MusicObject.cpp": [
+        ("constexpr size_t DEFAULT_BYTES_PER_TICK = 1378;\n", """constexpr size_t DEFAULT_BYTES_PER_TICK = 1378;
+#ifdef RCT_TANMATSU
+uint64_t RctAssetSoundLength(const ObjectAsset& asset);
+#endif
+""", 1),
+        ("        track.Size = track.Asset.GetSize();\n", """#ifdef RCT_TANMATSU
+        track.Size = RctAssetSoundLength(track.Asset);
+#else
+        track.Size = track.Asset.GetSize();
+#endif
+""", 1),
+    ],
+    "src/openrct2/ride/RideAudio.cpp": [
+        ("namespace OpenRCT2::RideAudio\n{\n", """#ifdef RCT_TANMATSU
+std::string RctAssetPath(const ObjectAsset& asset);
+#endif
+
+namespace OpenRCT2::RideAudio
+{
+""", 1),
+        ("""                    auto stream = track->Asset.GetStream();
+                    auto channel = Mixer_Play_Music(std::move(stream), MIXER_LOOP_NONE);
+""", """#ifdef RCT_TANMATSU
+                    auto channel = Mixer_Play_Music(RctAssetPath(track->Asset).c_str(), MIXER_LOOP_NONE);
+#else
+                    auto stream = track->Asset.GetStream();
+                    auto channel = Mixer_Play_Music(std::move(stream), MIXER_LOOP_NONE);
+#endif
+""", 1),
+    ],
     # --- A character's width is in the index: no pixels are read for it ---
     "src/openrct2/drawing/Font.cpp": [
         ("const rct_g1_element* g1 = gfx_get_g1_element(glyphIndex + SPR_CHAR_START + glyphOffset);",

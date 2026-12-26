@@ -42,3 +42,12 @@ bool rct_video_running(void);
 // Debug builds (rct_autotest.c). A key or a mouse button: a person plays,
 // no time limit.
 void rct_autotest_person(void);
+
+// Sound (rct_audio.c). The volume is the speaker's, 0 to 100, kept in
+// user/volume.txt on the card.
+void     rct_audio_start(void);
+void     rct_audio_stop(void);
+int      rct_audio_volume(void);
+void     rct_audio_volume_step(int step);
+void     rct_audio_volume_save(void);
+unsigned rct_audio_stack_left(void);

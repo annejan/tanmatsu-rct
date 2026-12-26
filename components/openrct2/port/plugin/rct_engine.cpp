@@ -15,6 +15,8 @@
 #include <openrct2/OpenRCT2.h>
 #include <openrct2/PlatformEnvironment.h>
 #include <openrct2/audio/AudioContext.h>
+#include <openrct2/audio/AudioMixer.h>
+#include <openrct2/audio/audio.h>
 #include <openrct2/cmdline/CommandLine.hpp>
 #include <openrct2/core/rct_port.h>
 #include <openrct2/drawing/X8DrawingEngine.h>
@@ -32,6 +34,8 @@
 #include <openrct2/ui/UiContext.h>
 #include <openrct2/world/Map.h>
 #include <strings.h>
+
+void RctSoundFrame(); // rct_sound.cpp
 
 using namespace OpenRCT2;
 using namespace OpenRCT2::Drawing;
@@ -88,6 +92,7 @@ namespace
                 _started = true;
             }
             rct_host_present(_bits, static_cast<int>(_pitch));
+            RctSoundFrame();
             static RctPortCounts last;
             const RctPortCounts now = gRctPortCounts;
             rct_host_frame_stats(
@@ -227,6 +232,29 @@ extern "C" void rct_engine_commands(void)
         gRctPaintFullMargin = strcmp(line + 7, "full") == 0;
         gfx_invalidate_screen();
         rct_host_log(gRctPaintFullMargin ? "script: margin full (as upstream)" : "script: margin park");
+        return;
+    }
+    // Sound for a test: "sound <number> <loop>" plays an effect at full
+    // volume (loop -1: without end), "play <file>" a music file; "off" for
+    // the number or the file ends it.
+    static void* testEffect = nullptr;
+    static void* testMusic = nullptr;
+    if (strncmp(line, "sound ", 6) == 0)
+    {
+        Mixer_Stop_Channel(testEffect);
+        testEffect = nullptr;
+        if (sscanf(line + 6, "%d %d", &a, &b) >= 1)
+        {
+            testEffect = Mixer_Play_Effect(static_cast<Audio::SoundId>(a), b, MIXER_VOLUME_MAX, 0.5f, 1.0, 0);
+        }
+        rct_host_log(testEffect != nullptr ? "script: sound: an effect plays" : "script: sound: no effect plays");
+        return;
+    }
+    if (strncmp(line, "play ", 5) == 0)
+    {
+        Mixer_Stop_Channel(testMusic);
+        testMusic = strcmp(line + 5, "off") == 0 ? nullptr : Mixer_Play_Music(line + 5, MIXER_LOOP_INFINITE);
+        rct_host_log(testMusic != nullptr ? "script: play: a music file plays" : "script: play: no music file plays");
         return;
     }
     char text[560];

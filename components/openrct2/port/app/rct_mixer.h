@@ -1,0 +1,57 @@
+// SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The mixer: what openrct2-ui/audio does with SDL on a PC, in plain C for the
+// badge. It has no task of its own: rct_audio.c calls rct_mix_render() from
+// the codec's task and rct_mix_feed() from a task that may wait for the card.
+// tools/host/test-mixer.c runs the same file on a PC.
+//
+// The calls that the engine makes are in rct_host.h (rct_host_snd_*).
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// The rate that the mixer works at: the rate of the game's own sounds.
+#define RCT_MIX_RATE 22050
+
+// data_dir: the folder with css1.dat and the css*.dat music of RollerCoaster
+// Tycoon 2, or the .ogg files of RollerCoaster Tycoon Classic.
+// cache_bytes: the most memory for effects that are not playing.
+void rct_mix_init(const char* data_dir, size_t cache_bytes);
+void rct_mix_close(void);
+
+// `frames` stereo frames at RCT_MIX_RATE. Never waits for the card.
+void rct_mix_render(int16_t* out, int frames);
+
+// One round of the work that may wait: opens and reads the music files,
+// loads effects. Returns 1 when there was work.
+int rct_mix_feed(void);
+
+typedef struct {
+    unsigned effects_played;    // since the start
+    unsigned effects_loaded;    // loads from the card since the start
+    unsigned effects_late;      // effects that waited for their load
+    unsigned cache_bytes;       // effects in memory now
+    unsigned channels;          // in use now
+    unsigned streams;           // music files open now
+    unsigned streams_opened;    // since the start
+    unsigned underruns;         // blocks in which a music file had no data, since the start
+    unsigned lowest_fill;       // the lowest fill of a music ring in frames since the last call (0xffffffff: no music played)
+    unsigned ring_frames;       // the size of a music ring
+    unsigned refused;           // sounds that found no free channel, since the start
+    int      peak;              // the highest sample since the last call, 0 to 32767
+    unsigned clipped;           // samples that were cut off, since the start
+} rct_mix_stats_t;
+void rct_mix_stats(rct_mix_stats_t* out);
+
+// Set by the platform: one line for the log.
+extern void (*rct_mix_log)(const char* line);
+
+#ifdef __cplusplus
+}
+#endif

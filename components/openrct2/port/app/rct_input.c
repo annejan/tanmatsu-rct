@@ -45,6 +45,16 @@ static bool translate(const bsp_input_event_t* event, rct_input_t* item) {
                 case BSP_INPUT_NAVIGATION_KEY_SPACE_L: item->kind = RCT_IN_SPACE_L; return true;
                 case BSP_INPUT_NAVIGATION_KEY_SPACE_M: item->kind = RCT_IN_SPACE_M; return true;
                 case BSP_INPUT_NAVIGATION_KEY_SPACE_R: item->kind = RCT_IN_SPACE_R; return true;
+                case BSP_INPUT_NAVIGATION_KEY_VOLUME_UP:
+                    if (event->args_navigation.state) {
+                        rct_audio_volume_step(5);
+                    }
+                    return false;
+                case BSP_INPUT_NAVIGATION_KEY_VOLUME_DOWN:
+                    if (event->args_navigation.state) {
+                        rct_audio_volume_step(-5);
+                    }
+                    return false;
                 default: return false;
             }
         case INPUT_EVENT_TYPE_ACTION:

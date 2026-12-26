@@ -16,6 +16,8 @@ archives to /sd/rct; the app unpacks them at its next start.
 
     Data/g1.dat                 the game's sprites
     ObjData/*.pob, *.DAT        the game's objects
+    Data/css*.dat, *.ogg        the game's sounds and music (with --add: a second set of
+                                archives for a card that has a park, as for one more park)
     Scenarios/*.sea, *.sc6      the park
     openrct2/                   OpenRCT2's own g2.dat, texts and objects
 
@@ -49,7 +51,7 @@ def place(path, assets, openrct2):
             return "Scenarios/" + name
         if low.endswith(".pob"):
             return "ObjData/" + name
-        if low.endswith(".dat"):
+        if low.endswith((".dat", ".ogg")):
             return "Data/" + name
     return None
 
@@ -61,6 +63,8 @@ def main():
     p.add_argument("--openrct2", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--part-mb", type=float, default=12)
+    p.add_argument("--name", default="rct", help="the archives are <name>-1.tgz, <name>-2.tgz, ...")
+    p.add_argument("--add", action="store_true", help="files for a card that has a park already: no g1.dat or park needed")
     a = p.parse_args()
     assets, openrct2 = os.path.realpath(a.assets), os.path.realpath(a.openrct2)
 
@@ -70,7 +74,9 @@ def main():
         to = place(path, assets, openrct2)
         if to:
             files[to] = os.path.realpath(path)
-    if not any(t.startswith("Data/") for t in files) or not any(t.startswith("Scenarios/") for t in files):
+    if not files:
+        sys.exit("make-data: the list names no file of the game")
+    if not a.add and (not any(t.startswith("Data/") for t in files) or not any(t.startswith("Scenarios/") for t in files)):
         sys.exit("make-data: the list names no g1.dat or no park")
 
     os.makedirs(a.out, exist_ok=True)
@@ -84,7 +90,7 @@ def main():
                 tar.close()
                 raw.close()
             part += 1
-            raw = open(os.path.join(a.out, f"rct-{part}.tgz"), "wb")
+            raw = open(os.path.join(a.out, f"{a.name}-{part}.tgz"), "wb")
             tar = tarfile.open(fileobj=raw, mode="w:gz", compresslevel=9, format=tarfile.USTAR_FORMAT)
         info = tarfile.TarInfo(to)
         info.size = size
@@ -97,9 +103,9 @@ def main():
     raw.close()
     packed = 0
     for n in range(1, part + 1):
-        size = os.path.getsize(os.path.join(a.out, f"rct-{n}.tgz"))
+        size = os.path.getsize(os.path.join(a.out, f"{a.name}-{n}.tgz"))
         packed += size
-        print(f"rct-{n}.tgz  {size / 1e6:6.2f} MB")
+        print(f"{a.name}-{n}.tgz  {size / 1e6:6.2f} MB")
     print(f"{len(files)} files, {total / 1e6:.2f} MB; {part} archives, {packed / 1e6:.2f} MB")
 
 

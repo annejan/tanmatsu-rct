@@ -25,6 +25,7 @@
 #include "freertos/task.h"
 #include "rct_app.h"
 #include "rct_host.h"
+#include "rct_mixer.h"
 #include "rct_tanmatsu.h"
 #include "tpk_crashlog.h"
 #include "tpk_display.h"
@@ -80,6 +81,7 @@ void rct_host_frame_stats(unsigned updates, unsigned tick_us, unsigned draw_us) 
     frame_tick_us += tick_us;
     frame_draw_us += draw_us;
     frame_count++;
+    rct_audio_volume_save();  // on the game's task: the card may make it wait
 }
 
 // ---- The app ----
@@ -181,6 +183,14 @@ static void heartbeat_task(void* arg) {
                  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM),
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM),
                  game_task != NULL ? (unsigned)uxTaskGetStackHighWaterMark(game_task) : 0u, rct_pair_stack_left());
+        rct_mix_stats_t m;
+        rct_mix_stats(&m);
+        ESP_LOGI(TAG,
+                 "alive: sound: peak %d of 32767 (%u cut off), channels %u, music files %u (lowest ring %d of %u frames, %u empty "
+                 "blocks), effects played %u, loaded %u, waited %u, kept %u bytes, refused %u; reader's stack left %u",
+                 m.peak, m.clipped, m.channels, m.streams, m.lowest_fill == 0xffffffffu ? -1 : (int)m.lowest_fill, m.ring_frames,
+                 m.underruns, m.effects_played, m.effects_loaded, m.effects_late, m.cache_bytes, m.refused,
+                 rct_audio_stack_left());
         tpk_sdlog_sync();
     }
 }
@@ -219,6 +229,7 @@ static void game_main(void* arg) {
 #ifndef RCT_RELEASE
     tpk_profiler_start(game_task, 0);  // the last minute, for port-kit/tools/profile_report.py
 #endif
+    rct_audio_start();
     ESP_LOGI(TAG, "Starting the engine");
     tpk_sdlog_flush();
     const int result = rct_plugin_run();
@@ -285,6 +296,8 @@ void rct_tanmatsu_quit(void) {
     if (game_task != NULL && game_task != xTaskGetCurrentTaskHandle()) {
         vTaskSuspend(game_task);
     }
+    // Before the restart: a restart while the codec plays can leave the panel light blue.
+    rct_audio_stop();
     rct_video_stop();
     rct_input_stop();
     if (badge_hid_deinit() == ESP_OK) {

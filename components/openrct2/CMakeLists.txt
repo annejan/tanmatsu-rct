@@ -14,7 +14,7 @@
 # The app must keep every function that the engine calls: plugin_externs.rsp
 # lists them for the app's link.
 set(requires esp_timer esp_app_format esp_mm esp_psram esp_rom pthread fatfs badge-bsp
-    tpk_display tpk_sdlog tpk_crashlog tpk_badge_hid tpk_profiler)
+    tpk_display tpk_audio tpk_sdlog tpk_crashlog tpk_badge_hid tpk_profiler)
 
 # ESP-IDF reads this file twice; the first pass must make nothing.
 if(CMAKE_BUILD_EARLY_EXPANSION)
@@ -34,6 +34,8 @@ idf_component_register(
     PRIV_REQUIRES ${requires}
 )
 target_compile_definitions(${COMPONENT_LIB} PRIVATE RCT_PLUGIN_AREA_KB=${RCT_PLUGIN_AREA_KB})
+# stb_vorbis (stb/, public domain) is not written for this compiler's warnings.
+set_source_files_properties(port/app/rct_vorbis.c PROPERTIES COMPILE_OPTIONS "-w")
 if(RCT_RELEASE)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE RCT_RELEASE=1)
 endif()
@@ -59,7 +61,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${HERE}/patch_eng
 file(GLOB_RECURSE eng_srcs ${ENG}/src/openrct2/*.cpp ${ENG}/src/openrct2-ui/*.cpp)
 # Not for this machine, or replaced by port/plugin.
 list(FILTER eng_srcs EXCLUDE REGEX
-    "Android|Win32|macOS|_pch\\.cpp|/opengl/|/openrct2-ui/audio/|/openrct2-ui/scripting/|/openrct2/scripting/|UiContext\\.Linux|DisplayDrawingEngine|SoftwareDrawingEngine|BitmapReader|/openrct2-ui/Ui\\.cpp|/platform/Linux\\.cpp|Platform\\.Linux|/platform/Crash\\.cpp|Crypt\\.CNG|Crypt\\.OpenSSL|Http\\.|RTL\\.|ZipAndroid|/core/Zip\\.cpp|/core/Imaging\\.cpp|/core/FileWatcher\\.cpp")
+    "Android|Win32|macOS|_pch\\.cpp|/opengl/|/openrct2-ui/audio/|/openrct2/audio/AudioMixer\\.cpp|/openrct2-ui/scripting/|/openrct2/scripting/|UiContext\\.Linux|DisplayDrawingEngine|SoftwareDrawingEngine|BitmapReader|/openrct2-ui/Ui\\.cpp|/platform/Linux\\.cpp|Platform\\.Linux|/platform/Crash\\.cpp|Crypt\\.CNG|Crypt\\.OpenSSL|Http\\.|RTL\\.|ZipAndroid|/core/Zip\\.cpp|/core/Imaging\\.cpp|/core/FileWatcher\\.cpp")
 file(GLOB plugin_srcs CONFIGURE_DEPENDS port/plugin/*.cpp)
 set(zlib_srcs adler32.c crc32.c deflate.c inffast.c inflate.c inftrees.c trees.c zutil.c compress.c uncompr.c)
 list(TRANSFORM zlib_srcs PREPEND ${HERE}/zlib/)

@@ -1,0 +1,23 @@
+# RollerCoaster Tycoon Classic: effects and music from .ogg files.
+0 gains 32768 32768
+0 effect click 4 0 128 32768 32768 65536
+2 effect lift 0 -1 100 32768 3277 65536
+4 file music css3.dat 0 90 32768 32768 65536 0
+10 effect scream 3 0 128 3277 32768 65536
+20 rate lift 98304
+30 volume music 40
+40 effect rain 28 -1 64 32768 32768 65536
+60 file second css4.dat 0 128 10000 32768 65536 1000000
+80 pan lift 32768 32768
+100 offset music
+100 offset second
+120 stop lift
+140 gains 16384 32768
+150 effect twice 13 1 128 32768 32768 49152
+200 rate second 58982
+260 stop rain
+300 stop music
+320 file crowd css2.dat -1 80 32768 32768 65536 2900000
+400 offset crowd
+400 offset twice
+520 end
