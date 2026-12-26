@@ -773,6 +773,53 @@ entry, release notes, pull request text, and `OWNER-COMMANDS.md` with the comman
   runs snd1 to snd4. Badge: yes. Belongs: SKILL.md, measuring.
 - A test file on the card that the app removes after use must be uploaded for every run: one slot went
   by with no script. Source: run snd6. Badge: yes. Belongs: SKILL.md, badge slots.
+- To open another game or level that does not fit beside the running one, restart the app with the
+  choice in a file: `esp_restart()` keeps the launcher's choice of app (RTC memory), so the same app
+  comes back. Save first, write the choice, stop the sound, restart; try a choice once (rename the "last"
+  file while it loads) so a bad file cannot make a restart loop; a file that does not exist makes no
+  restart. 24 to 27 s for RCT2. Source: `rct_engine.cpp` (`RctSwitchPark`, `startPark`), `rct_app.c`
+  (`rct_host_open_park`). Badge: yes (runs sw, t). Belongs: memory.md, and SKILL.md where it speaks of
+  menus that load.
+- A test over a restart: carry the time limit in RTC memory, run `script.txt`, `script2.txt`,
+  `script3.txt` in turn, keep three log generations. Source: `rct_autotest.c`, `rct_script.c`, `main.c`.
+  Badge: yes. Belongs: port kit (autotest), SKILL.md, testing with nobody there.
+- When a scroll is slow, count what is drawn besides the strip that came into view. OpenRCT2 paints the
+  view again under every see-through window at every step, and its two toolbars are see-through over
+  the full width: 13 times the strip's cost. A PC bench that repaints just those rectangles found it;
+  the badge's profile of "a scroll" could not tell it from other painting. Source: `rct_scroll_bench.h`
+  (mode `bars`), `patch_engine.py` (TopToolbar.cpp). Badge: yes (7.5-8.8 to 9.9-10.8 pictures a second).
+  Belongs: speed.md.
+- A painter that looks a fixed worst-case distance for tall things can follow the content: the highest
+  thing in this map plus room, upstream's value again after any change until the map was walked. Test
+  it so that the test can fail (a bound 96 px lower gave 151 wrong pixels). Source:
+  `paint/rct_paint_bound.cpp`. Badge: yes (with plain toolbars 10 to 13.6 against 9.9 to 10.8). Belongs:
+  speed.md.
+- Keep the old path behind a switch for one build and run old and new on the same route in one run. That
+  answered "is 7 to 8.6 a loss against the 10 to 13 of yesterday" in four minutes: the old drawing gave
+  7.5 to 8.8 in today's build, the earlier number was another route. Source: `q1.txt`, script commands
+  `toolbars`, `rows`. Badge: yes. Belongs: SKILL.md, measuring.
+- The profile's list "by caller (return address)" shows a small function that is called for every pixel:
+  a fifth of the samples returned to one line of `BlitPixel` from `PaletteMap::operator[]`, defined in
+  another file (no LTO in a plugin build). Move such an accessor into the header. Source:
+  `patch_engine.py` (Drawing.h). Badge: not yet timed (PC: 11 % fewer instructions a picture). Belongs:
+  speed.md.
+- Test the first start with the whole game on the card, not only with the files of one park: engines
+  make lists of all levels at the first start. OpenRCT2 read and deciphered each of 139 parks whole (61
+  s); the list needs the first kilobyte. Show a bar for what is left. Source: run q1, `patch_engine.py`
+  (SeaDecrypt.cpp), `rct_app.c` (`rct_host_loading`). Badge: 61 s measured; the fix not yet. Belongs:
+  sd-card.md.
+- One reader task for several music files: an open or a seek on the card blocks it while the other
+  rings empty. Fill the playing files first, then do one slow step. Source: `rct_mixer.c`
+  (`streams_feed`). Badge: 1,265 empty blocks before; after not yet measured. Belongs: audio.md.
+- A log line longer than about 330 characters is cut on the card and the next line joins it. Keep
+  heartbeat lines short, two lines if need be. Source: `q1-log.txt`, `rct_app.c`. Badge: yes. Belongs:
+  port kit (sdlog) or SKILL.md, logs.
+- Files cannot be deleted over badgelink, so make every switch on the card work by content: `0` in a
+  test file turns it off, an empty `data.txt` is the default, one junk byte in an index file makes the
+  engine build it again. Source: `rct_engine.cpp` (hog.txt), `rct_app.c`. Badge: yes. Belongs: SKILL.md,
+  badge slots.
+- `badge_listen` hung for 30 minutes inside a 10 minute slot (the tool's own timeout), and the claim ran
+  out under it. Source: this session, 12:5x. Badge: yes. Belongs: the tanmatsu MCP tools' notes.
 
 ## Open questions for the owner
 
