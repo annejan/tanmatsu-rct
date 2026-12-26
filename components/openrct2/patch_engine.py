@@ -146,6 +146,10 @@ const rct_g1_element* gfx_get_g1_element_stored(int32_t image_id)
 """, 1),
     ],
     "src/openrct2/core/FileIndex.hpp": [
+        # Progress every 20 files: an object takes 0.7 s on the badge, and the
+        # stall detector ends an app that shows none for 240 s.
+        ("            size_t stepSize = 100; // Handpicked, seems to work well with 4/8 cores.\n",
+         "#ifdef RCT_TANMATSU\n            size_t stepSize = 20;\n#else\n            size_t stepSize = 100; // Handpicked, seems to work well with 4/8 cores.\n#endif\n", 1),
         # The start screen shows how far a list is (port/app/rct_app.c).
         ("""                Console::WriteFormat("File %5zu of %zu, done %3d%%\\r", completed, totalCount, completed * 100 / totalCount);
 """, """                Console::WriteFormat("File %5zu of %zu, done %3d%%\\r", completed, totalCount, completed * 100 / totalCount);

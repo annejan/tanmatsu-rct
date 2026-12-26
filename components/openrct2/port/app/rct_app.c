@@ -52,6 +52,9 @@ static uint32_t     frame_tick_us, frame_draw_us, frame_count, frame_updates;
 // screen says so, with a bar.
 void rct_host_loading(const char* what, unsigned done, unsigned total) {
     static int64_t last;
+    // A list of 2,144 objects takes 25 minutes on the badge with no picture
+    // drawn: this is the progress that the stall detector waits for.
+    tpk_crashlog_progress();
     if (rct_video_ready() || total == 0) {
         return;
     }
