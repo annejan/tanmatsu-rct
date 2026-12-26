@@ -416,6 +416,54 @@ Also tried: the files that paint rides, shops and vehicles at `-O2` (16 KB more 
 the badge (7.0 to 8.6 pictures a second in the ride row, before the two changes above); kept, it is where
 a busy park paints.
 
+### On the badge: the same route with the old and the new drawing (run q1, 14:20)
+
+Debug build of `b92e923` with the test switches, Bumbly Beach, four rides with music, the view moved 60
+steps of 24 pixels right and left over the ride row (`host/scripts/q1.txt`, log `host/badge/t/q1-log.txt`,
+pictures `q-plain.png` and `q-see.png`). One run, one badge; a scroll's speed changes with what the guests
+and the rides do, so read the ranges, not single numbers.
+
+| Toolbars | Painter's rows | Pictures a second | Engine's drawing, ms a picture |
+|---|---|---|---|
+| see-through (upstream) | 2,128 (upstream) | 7.5, 8.8, 8.1, 8.5 | 83 to 103 |
+| see-through | the park's | 9.2, 9.6, 9.1, 9.3 | 81 to 83 |
+| plain | 2,128 | 10.8, 10.5, 9.9 | 67 to 71 |
+| plain (the default now) | the park's (the default now) | 11.0, 13.1, 13.0, 13.6, 13.6, 10.7, 11.3, 10.7, 10.1, 10.8 | 53 to 69 |
+
+Is 7.0 to 8.6 (run t, 12:50) a loss against the "10 to 13" of the release notes? No: the first row above is
+the old drawing in today's build and gives the same 7.5 to 8.8. The earlier 10 to 13 was another route
+(a square around the rides, with one music file from the test command) in the same build type; the row
+of rides with three or four Vorbis files playing was not measured before today. So the numbers before and
+after, on this route: 7.5 to 8.8 before, 10.1 to 13.6 after.
+
+The profile of the last part (100 Hz, 60 s, `host/badge/t/q1-profile.bin` with `rct-q1.plg.elf`): the
+sprite loops, and a fifth of the samples return to `BlitPixel` from `PaletteMap::operator[]`, a function
+in another file that upstream calls for every pixel. Moved into the header with the same bound check
+(patch of `drawing/Drawing.h`): 18.0 to 16.0 million instructions for a whole picture of the ride row on
+the PC, pictures equal. Not yet timed on the badge.
+
+### The first start with all of the game's files on the card
+
+The owner's card got the rest of RollerCoaster Tycoon Classic (2,708 files) by card reader. The first
+start then took 99 s to the first picture against 27 s: 10 s for the list of 205 track designs and 61 s
+for the list of 139 parks, once. PSRAM free afterwards 6.9 MB in Bumbly Beach, as with the small set; the
+lowest during the lists was 10.4 MB free, so they cost no memory that a park needs. The engine does not
+make a list of the 1,911 object files: the port finds an object by its name.
+
+Upstream reads and deciphers each `.sea` park whole for its entry in the list (up to 1.4 MB). The cipher
+goes byte by byte in the file's order and the entry is in the first kilobyte, so the port reads 16 KB
+(`DecryptSeaHead`, patch of `rct2/SeaDecrypt.cpp`); the list has the same entries on the PC. The start
+screen shows a bar while a list is made. Time on the badge: see the next run.
+
+### Music that stopped for a moment while the view scrolled
+
+Run q1 counted 1,265 blocks in which a playing music file had nothing in its ring, in 4.5 minutes, with
+21 music files "used again" (a ride comes back into hearing: the file is moved to the place where the
+ride's music is now). The sound's reader did such a move, or opened a file, while the other files' rings
+(0.74 s) ran empty. It now fills the playing files first and does one slow step only when they are full,
+and the log has the longest opening and the longest move. Whether the moves were the cause is not
+proven: the next run's count says.
+
 ### The original RollerCoaster Tycoon 2 files (PC only)
 
 The owner's GOG "Triple Thrill Pack" (`gamedata/rct2/`, unpacked with innoextract, never run): `Data/g1.dat`
