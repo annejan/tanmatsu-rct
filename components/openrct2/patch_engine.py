@@ -146,6 +146,16 @@ const rct_g1_element* gfx_get_g1_element_stored(int32_t image_id)
 """, 1),
     ],
     "src/openrct2/core/FileIndex.hpp": [
+        # The start screen shows how far a list is (port/app/rct_app.c).
+        ("""                Console::WriteFormat("File %5zu of %zu, done %3d%%\\r", completed, totalCount, completed * 100 / totalCount);
+""", """                Console::WriteFormat("File %5zu of %zu, done %3d%%\\r", completed, totalCount, completed * 100 / totalCount);
+#ifdef RCT_TANMATSU
+                rct_host_loading(
+                    _name == "scenario index" ? "parks" : _name == "track design index" ? "track designs" : "objects",
+                    static_cast<unsigned>(completed), static_cast<unsigned>(totalCount));
+#endif
+""", 1),
+        ('#pragma once\n', '#pragma once\n\n#ifdef RCT_TANMATSU\nextern "C" void rct_host_loading(const char* what, unsigned done, unsigned total);\n#endif\n', 1),
         ('#include "FileScanner.h"\n', '#include "FileScanner.h"\n#include "rct_port.h"\n', 1),
         ("""        DirectoryStats stats{};
         std::vector<std::string> files;
@@ -907,6 +917,40 @@ size_t sawyercoding_decode_sv4(const uint8_t* src, uint8_t* dst, size_t length, 
 """, 1),
         ("static void window_game_bottom_toolbar_paint(rct_window *w, rct_drawpixelinfo *dpi);\n",
          "static void window_game_bottom_toolbar_paint(rct_window *w, rct_drawpixelinfo *dpi);\nextern bool gRctOpaqueToolbars; // port/plugin/rct_engine.cpp\n", 1),
+    ],
+    # --- The list of parks reads the head of each .sea file ---
+    # RollerCoaster Tycoon Classic's parks are enciphered byte by byte, in
+    # the order of the file, and the list needs the first two chunks (the
+    # head and the park's name and aim: under 1 KB). Upstream reads and
+    # deciphers the whole file, up to 1.4 MB: 61 s for 139 parks on the card.
+    "src/openrct2/rct2/SeaDecrypt.cpp": [
+        ("""std::vector<uint8_t> DecryptSea(const fs::path& path)
+{
+""", """std::vector<uint8_t> DecryptSeaHead(const fs::path& path, size_t most)
+{
+    auto key = GetEncryptionKey(path.filename().u8string());
+    std::vector<uint8_t> data(most);
+    std::ifstream file(path.u8string(), std::ios::in | std::ios::binary);
+    if (!file.is_open())
+        throw IOException("Unable to open " + path.u8string());
+    file.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(most));
+    data.resize(static_cast<size_t>(file.gcount()));
+    Decrypt(data, key);
+    return data;
+}
+
+std::vector<uint8_t> DecryptSea(const fs::path& path)
+{
+""", 1),
+        ('#include "RCT2.h"\n', '#include "RCT2.h"\n\n#include "../core/IStream.hpp"\n\n#include <fstream>\n', 1),
+    ],
+    "src/openrct2/scenario/ScenarioRepository.cpp": [
+        ("""            auto data = DecryptSea(fs::u8path(path));
+            auto ms = std::make_unique<MemoryStream>();
+""", """            std::vector<uint8_t> DecryptSeaHead(const fs::path& path, size_t most); // rct2/SeaDecrypt.cpp
+            auto data = DecryptSeaHead(fs::u8path(path), 16384);
+            auto ms = std::make_unique<MemoryStream>();
+""", 1),
     ],
     "src/openrct2/paint/Paint.cpp": [
         # The rows of tiles below a rectangle follow the park's highest thing

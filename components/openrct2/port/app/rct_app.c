@@ -47,6 +47,29 @@ static uint32_t     frame_tick_us, frame_draw_us, frame_count, frame_updates;
 
 // ---- What the engine asks of the app (rct_host.h) ----
 
+// The engine reads every park and every track design once to make its
+// lists (a minute for RollerCoaster Tycoon Classic's 139 parks): the start
+// screen says so, with a bar.
+void rct_host_loading(const char* what, unsigned done, unsigned total) {
+    static int64_t last;
+    if (rct_video_ready() || total == 0) {
+        return;
+    }
+    const int64_t now = esp_timer_get_time();
+    if (done < total && now - last < 500000) {
+        return;
+    }
+    last = now;
+    if (done >= total) {
+        rct_screen_show("Loading the park...", "Power button: leave the game");
+    } else {
+        char name[64];
+        snprintf(name, sizeof(name), "%s: %u of %u", what, done, total);
+        rct_screen_progress("Reading the game's files. This is done once and takes a minute or two.", name, done * 100 / total);
+    }
+    rct_screen_end();
+}
+
 void rct_host_log(const char* line) {
     ESP_LOGI("openrct2", "%s", line);
     // The sprite store says this before it gives up: the line must reach the card.

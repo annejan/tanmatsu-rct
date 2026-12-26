@@ -37,6 +37,10 @@ static volatile int cursor_x, cursor_y;
 static rct_video_stats_t stats;
 static int64_t           last_present;
 
+bool rct_video_ready(void) {
+    return ready;
+}
+
 bool rct_host_video_start(int w, int h) {
     if (ready) {
         return w == width && h == height;

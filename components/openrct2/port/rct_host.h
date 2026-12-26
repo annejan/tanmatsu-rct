@@ -44,6 +44,8 @@ const char* rct_host_data_dir(void);
 
 // One line to the log on the card.
 void    rct_host_log(const char* line);
+// A list of the game's files is being made (what: "parks", "track designs"): shown on the start screen.
+void    rct_host_loading(const char* what, unsigned done, unsigned total);
 int64_t rct_host_time_us(void);
 void    rct_host_sleep_ms(unsigned ms);
 // "Still at work": holds off the stall record during long steps.

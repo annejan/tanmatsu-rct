@@ -57,3 +57,5 @@ void     rct_audio_volume_save(void);
 unsigned rct_audio_stack_left(void);
 // Debug builds: a tone of `hz` over the sound, 0 for none.
 void rct_audio_tone(int hz);
+// True once the engine draws: the start screen is gone.
+bool rct_video_ready(void);
