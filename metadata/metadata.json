@@ -1,6 +1,6 @@
 {
   "name": "RollerCoaster Tycoon 2",
-  "description": "RollerCoaster Tycoon 2 (2002) on OpenRCT2 0.3.5.1 with sound. USB mouse and the keyboard. Installs to the SD card. Bring your own data - the files of RollerCoaster Tycoon Classic or RollerCoaster Tycoon 2 (GOG or Steam) in /rct on the SD card - see the README.",
+  "description": "RollerCoaster Tycoon 2 (2002) on OpenRCT2 0.3.5.1 with sound. USB mouse and the keyboard. Installs to the SD card. Bring your own data - the files of RollerCoaster Tycoon Classic or RollerCoaster Tycoon 2 in /rct on the SD card - see the README.",
   "repository_url": "https://github.com/annejan/tanmatsu-rct",
   "categories": [
     "games"
