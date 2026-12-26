@@ -247,6 +247,27 @@ threads together. One thread held up for milliseconds while the other loads that
 card speed, but nothing enforces it. Upstream's own picture is not the same at every draw (a line at the
 map's edge in Diamond Heights).
 
+## Release 0.1.0, prepared (2026-12-26)
+
+Not published: no remote, no push, no tag. The hand-over is `~/Projects/tanmatsu-rct-store/` (the store
+entry, release notes, pull request text, and `OWNER-COMMANDS.md` with the commands in order).
+
+- `make build DEVICE=tanmatsu RELEASE=1`: app 721,088 bytes (12 AppFS pages), `rct.plg` 5,325,696 bytes,
+  10,415,104 of 10,616,832 bytes of its area. The app has no "script.txt" in it (the CI step checks that).
+- On the badge, nobody there: the release app with its `rct.plg` only in `/sd/apps/com.annejan.rct/` (the
+  store's place; `/sd/rct/rct.plg` held the debug build's, which the app must refuse). `badge_recover`
+  with the release ELF found that build's code running, twice. A release build writes no log, and the
+  host's camera showed black, so the proof that the park ran is the engine's own autosave: after a run
+  of 7 minutes `/sd/rct/user/save/autosave/` had a new file (`autosave_2026-12-26_02-07-16.sv6`, 347,286
+  bytes). A first run of about 5.5 minutes ended just before it.
+- Left on the badge: the release app (crc32 0x0f3f0b70) and the release `rct.plg` in both places.
+- The store entry has `rct.plg` as an asset with `external_only`; the validator passes
+  (`check-metadata.sh`) with the file beside `metadata.json`.
+- `tools/reuse-check.sh` passes. The history has no game file, frame dump or binary (`git log --all
+  --name-only` checked).
+- Not done: the CI run (no repository yet), so the CI pair was never on the badge; a person has not
+  seen the release build; an install through the launcher's store client.
+
 ## Not verified
 
 - Play by a person: no ride was built, no guest was in the park (the scenario starts closed), no month
