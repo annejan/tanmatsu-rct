@@ -45,6 +45,12 @@ using namespace OpenRCT2::Ui;
 
 #define RCT_DIR "/sd/rct"
 
+// The toolbars have a plain background (patch_engine.py, TopToolbar.cpp):
+// the view under a see-through toolbar is painted again at every step of
+// a scroll. seethrough.txt on the card, beginning with "y", gives
+// upstream's look back.
+bool gRctOpaqueToolbars = true;
+
 namespace
 {
     void noteLastPark();
@@ -282,6 +288,28 @@ extern "C" void rct_engine_commands(void)
         rct_host_log(atoi(line + 8) == 2 ? "script: two cores convert" : "script: one core converts");
         return;
     }
+    // "rows upstream|park": how far below a rectangle the painter looks
+    // (paint/rct_paint_bound.h). "toolbars see|plain": see-through toolbars
+    // as upstream has them, or the plain background.
+    if (strncmp(line, "rows ", 5) == 0)
+    {
+        gRctPaintUpstreamRows = strcmp(line + 5, "upstream") == 0;
+        gfx_invalidate_screen();
+        char said[96];
+        snprintf(said, sizeof(said), "script: rows %s; the painter looked %d pixels below a rectangle", line + 5, static_cast<int>(gRctPaintMargin));
+        rct_host_log(said);
+        return;
+    }
+    if (strncmp(line, "toolbars ", 9) == 0)
+    {
+        gRctOpaqueToolbars = strcmp(line + 9, "see") != 0;
+        for (auto cls : { WC_TOP_TOOLBAR, WC_BOTTOM_TOOLBAR })
+            if (auto* w = window_find_by_class(cls))
+                w->flags = gRctOpaqueToolbars ? (w->flags & ~WF_TRANSPARENT) : (w->flags | WF_TRANSPARENT);
+        gfx_invalidate_screen();
+        rct_host_log(gRctOpaqueToolbars ? "script: toolbars plain" : "script: toolbars see-through");
+        return;
+    }
     if (strncmp(line, "margin ", 7) == 0)
     {
         gRctPaintFullMargin = strcmp(line + 7, "full") == 0;
@@ -452,10 +480,6 @@ extern "C" void rct_engine_commands(void)
 // memory of a fresh start and not beside another park, so the app starts
 // again with it. The park on the panel is saved first, as an autosave: "New
 // Game" does not ask.
-// The toolbars have a plain background (patch_engine.py, TopToolbar.cpp):
-// the view under a see-through toolbar is painted again at every step of
-// a scroll. seethrough.txt on the card gives upstream's look back.
-bool gRctOpaqueToolbars = true;
 
 void RctSwitchPark(const char* path)
 {
@@ -491,7 +515,8 @@ extern "C" int rct_engine_main(void)
         rct_store_init(pack.c_str(), 2 * 1024 * 1024);
 
         const std::string park = startPark();
-        gRctOpaqueToolbars = !fileExists(RCT_DIR "/seethrough.txt");
+        // seethrough.txt that begins with "y": upstream's see-through toolbars.
+        gRctOpaqueToolbars = firstLine(RCT_DIR "/seethrough.txt").rfind("y", 0) != 0;
 #ifndef RCT_RELEASE
         // A test of a park that does not fit: hog.txt holds the megabytes to
         // take away before the load (0 for none; a file on the card cannot

@@ -121,6 +121,7 @@ bool RctPaintTileCulled(const paint_session* session, const CoordsXY& tile)
 }
 
 int32_t gRctPaintMargin = 2128;
+bool gRctPaintUpstreamRows = false;
 
 namespace
 {
@@ -189,7 +190,7 @@ void RctPaintBoundRefresh()
         _screenFlags = gScreenFlags;
         RctPaintBoundStale();
     }
-    if (gRctPaintFullMargin || gScreenFlags != SCREEN_FLAGS_PLAYING
+    if (gRctPaintFullMargin || gRctPaintUpstreamRows || gScreenFlags != SCREEN_FLAGS_PLAYING
         || (gConfigGeneral.virtual_floor_style != VirtualFloorStyles::Off && virtual_floor_is_enabled()))
     {
         gRctPaintMargin = kFullMargin;

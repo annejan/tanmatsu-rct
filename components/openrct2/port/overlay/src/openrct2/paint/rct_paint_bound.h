@@ -39,6 +39,8 @@ extern bool gRctPaintFullMargin;
 //   - while the virtual floor shows.
 // An entity that moves above the value raises it at once.
 extern int32_t gRctPaintMargin;
+// Tests: true keeps upstream's 2,128 (the script's "rows upstream").
+extern bool gRctPaintUpstreamRows;
 void RctPaintBoundStale();           // the map may have changed
 void RctPaintBoundEntity(int32_t z); // an entity is at this height now
 void RctPaintBoundRefresh();         // before a view is painted, on the game's thread
