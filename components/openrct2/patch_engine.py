@@ -706,6 +706,13 @@ uint64_t RctAssetSoundLength(const ObjectAsset& asset);
 """, 1),
     ],
     "src/openrct2/ride/RideAudio.cpp": [
+        # A ride's music that starts within its first 10,000 bytes: upstream's
+        # subtraction wraps (size_t) to a place far past the file's end. Until
+        # the file was open the port reported that place back, the engine took
+        # the tune for finished and chose another one at every update: a new
+        # file at each, none of them played ("refused" in the sound's log).
+        ("            Offset = std::max<size_t>(0, instance.Offset - 10000);\n",
+         "            Offset = instance.Offset > 10000 ? instance.Offset - 10000 : 0;\n", 1),
         ("namespace OpenRCT2::RideAudio\n{\n", """#ifdef RCT_TANMATSU
 std::string RctAssetPath(const ObjectAsset& asset);
 #endif
