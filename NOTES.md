@@ -507,6 +507,22 @@ Debug build of `bca5ec0`'s code (app crc32 0xa1aace86), Bumbly Beach, `host/scri
 - Microphone: -48.7 to -49.7 dBFS with the game playing at 60 %, -48.1 to -49.9 before the start. It does
   not tell the game from the room. Proof of sound stays the log: peak 32,767 of 32,767.
 
+### Opening a music file, taken apart (PC), and a task of its own for it
+
+One opening of `css17.ogg` (814 KB) with the mixer's 4 KB file buffer, counted with callgrind and strace:
+the decoder's set-up 2.4 million instructions and 4 reads; the file's length (stb_vorbis looks for the
+last page) 2.0 million instructions, 46 reads and 50 seeks; going to a place 1.0 million, 23 reads and 90
+seeks. A hundredth of a second of processor; the 0.9 to 2.0 s on the badge are some seventy reads all
+over the file on a card that the game also reads.
+
+The reader now only decodes files that play. A second task (`rct-sound2`, the same low priority, 32 KB
+of stack in PSRAM) opens files, moves in them and loads effects, one step at a time; a `busy` flag on a
+file keeps the two apart. PC: `mixer-test.sh` passes, and with the slow task held to one step in 1, 2 or
+4 s (`RCT_SLOW_EVERY=86`, `172`, `345` blocks) the playing files' rings stay above 15,600 of 16,384 frames
+and nothing is refused. That test shows the split works; it cannot show the old fault, which needed
+real time. Not yet on the badge. The plan for the long badge slot is `host/scripts/LONG-SLOT.md`
+(git-ignored like the scripts).
+
 ### The original RollerCoaster Tycoon 2 files (PC only)
 
 The owner's GOG "Triple Thrill Pack" (`gamedata/rct2/`, unpacked with innoextract, never run): `Data/g1.dat`
