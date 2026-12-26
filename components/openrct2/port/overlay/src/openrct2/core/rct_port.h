@@ -29,3 +29,7 @@ inline int64_t RctPortTimeUs()
 // its start for every file. The index files are checked by the count and the
 // names of the files alone.
 inline bool gRctLightScan = false;
+
+// True while the list of objects (objects.idx) is made: no object reads its
+// sprites then (object/ObjectRepository.cpp, object/ObjectFactory.cpp).
+inline bool gRctIndexing = false;

@@ -39,6 +39,8 @@ namespace
     constexpr uint32_t kBig = 0xFFFFFFFEu;
     constexpr uint8_t kPack = 0;
     constexpr size_t kWriteBuffer = 64 * 1024;
+    // The most bytes of list records that wait in memory for rct_store_sync().
+    constexpr size_t kListPendingMost = 128 * 1024;
     constexpr uint32_t kRefsMax = 15;
     constexpr uint32_t kNoPixels = 0xFFFFFFFFu; // in a list record: a sprite without pixels
     constexpr uint32_t kListVersion = 1;
@@ -733,6 +735,8 @@ bool rct_store_list_find(const char* key, std::vector<rct_g1_element>& images)
     return true;
 }
 
+static void SyncLocked();
+
 void rct_store_list_add(const char* key, const rct_g1_element* images, uint32_t count)
 {
     std::lock_guard<StoreLock> guard(_lock);
@@ -787,6 +791,10 @@ void rct_store_list_add(const char* key, const rct_g1_element* images, uint32_t 
     }
     _listedPending.push_back({ key, { at, count } });
     _stats.listAdds++;
+    // Not without end: a caller that lists thousands of objects before its
+    // rct_store_sync() had 6.5 MB here on the badge.
+    if (_listPending.size() >= kListPendingMost)
+        SyncLocked();
 }
 
 bool rct_store_note_get(const char* key, void* data, size_t length)
@@ -816,9 +824,8 @@ void rct_store_note_put(const char* key, const void* data, size_t length)
     v.insert(v.end(), static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + length);
 }
 
-void rct_store_sync()
+static void SyncLocked()
 {
-    std::lock_guard<StoreLock> guard(_lock);
     if (!_ready || _listPending.empty())
         return;
     // The pack first: a list record may never name sprites that are not on the card.
@@ -836,6 +843,12 @@ void rct_store_sync()
         _listed[p.first] = p.second;
     _listedPending.clear();
     _stats.packKept = _packSize;
+}
+
+void rct_store_sync()
+{
+    std::lock_guard<StoreLock> guard(_lock);
+    SyncLocked();
 }
 
 void rct_store_rest()

@@ -662,6 +662,47 @@ bool context_load_park_from_file(const utf8* path)
             }
 """, 1),
     ],
+    # --- The list of objects needs no sprites ---
+    # Upstream reads every object's sprites while it makes objects.idx, unless
+    # it runs without graphics. On the badge that copied the sprites of all
+    # 2,144 objects to the sprite store (200 MB written to the card, 17
+    # minutes) and kept their list in memory until the engine ended on
+    # std::bad_alloc. No field of the list comes from a sprite.
+    "src/openrct2/object/ObjectRepository.cpp": [
+        ("""        std::unique_ptr<Object> object;
+        auto extension = Path::GetExtension(path);
+        if (String::Equals(extension, ".json", true))
+        {
+            object = ObjectFactory::CreateObjectFromJsonFile(_objectRepository, path);
+""", """        std::unique_ptr<Object> object;
+        struct Indexing
+        {
+            Indexing()
+            {
+#ifdef RCT_TANMATSU
+                gRctIndexing = true;
+#else
+                // RCT_INDEX_IMAGES: a test of the PC build, upstream's way.
+                gRctIndexing = getenv("RCT_INDEX_IMAGES") == nullptr;
+#endif
+            }
+            ~Indexing()
+            {
+                gRctIndexing = false;
+            }
+        } indexing;
+        auto extension = Path::GetExtension(path);
+        if (String::Equals(extension, ".json", true))
+        {
+            object = ObjectFactory::CreateObjectFromJsonFile(_objectRepository, path);
+""", 1),
+        ('#include "../core/FileIndex.hpp"\n', '#include "../core/FileIndex.hpp"\n#include "../core/rct_port.h"\n', 1),
+    ],
+    "src/openrct2/object/ObjectFactory.cpp": [
+        ("auto readContext = ReadObjectContext(objectRepository, id, !gOpenRCT2NoGraphics, fileRetriever);",
+         "auto readContext = ReadObjectContext(objectRepository, id, !gOpenRCT2NoGraphics && !gRctIndexing, fileRetriever);", 1),
+        ('#include "ObjectFactory.h"\n', '#include "ObjectFactory.h"\n\n#include "../core/rct_port.h"\n', 1),
+    ],
     # --- Objects are loaded one after the other, not by a thread a core ---
     "src/openrct2/object/ObjectManager.cpp": [
         ('    template<typename T, typename TFunc> static void ParallelFor(const std::vector<T>& items, TFunc func)\n    {\n        auto partitions = std::thread::hardware_concurrency();\n        auto partitionSize = (items.size() + (partitions - 1)) / partitions;\n        std::vector<std::thread> threads;\n        for (size_t n = 0; n < partitions; n++)\n        {\n            auto begin = n * partitionSize;\n            auto end = std::min(items.size(), begin + partitionSize);\n            threads.emplace_back(\n                [func](size_t pbegin, size_t pend) {\n                    for (size_t i = pbegin; i < pend; i++)\n                    {\n                        func(i);\n                    }\n                },\n                begin, end);\n        }\n        for (auto& t : threads)\n        {\n            t.join();\n        }\n    }\n\n',
