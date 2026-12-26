@@ -46,6 +46,9 @@ typedef struct {
     unsigned refused;           // sounds that found no free channel, since the start
     int      peak;              // the highest sample since the last call, 0 to 32767
     unsigned clipped;           // samples that were cut off, since the start
+    unsigned mix_us;            // time in rct_mix_render() since the last call
+    unsigned feed_us;           // time in rct_mix_feed() with work, since the last call
+    unsigned feed_longest_us;   // the longest step of the reader since the last call: one file opened, one effect loaded
 } rct_mix_stats_t;
 void rct_mix_stats(rct_mix_stats_t* out);
 

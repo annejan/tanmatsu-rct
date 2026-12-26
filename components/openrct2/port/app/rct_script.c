@@ -13,6 +13,8 @@
 //   click <x> <y>                   move, left button down, 120 ms, up
 //   drag <button> <x1> <y1> <x2> <y2> <ms>
 //   key <scancode in hex> <ms>      the keyboard's set-1 code, held for <ms>
+//   volume <0 to 100>               the speaker's volume
+//   tone <Hz>                       a test tone over the game's sound, 0 for none
 //   shot <name>                     the picture to RCT_GAME_DIR/<name>.ppm, half size
 //   mark <text>                     a line in the log, with the free memory
 //   engine <text>                   a line for the engine (rct_host_command())
@@ -145,6 +147,8 @@ static void run_line(char* line) {
         snprintf(path, sizeof(path), RCT_GAME_DIR "/%.40s.ppm", rest);
         pause_ms(300);
         ESP_LOGI(TAG, "shot %s: %s", rest, rct_video_save(path) ? "saved" : "NOT saved");
+    } else if (strcmp(word, "tone") == 0 && sscanf(rest, "%d", &a) == 1) {
+        rct_audio_tone(a);
     } else if (strcmp(word, "volume") == 0 && sscanf(rest, "%d", &a) == 1) {
         rct_audio_volume_step(a - rct_audio_volume());
     } else if (strcmp(word, "mark") == 0) {

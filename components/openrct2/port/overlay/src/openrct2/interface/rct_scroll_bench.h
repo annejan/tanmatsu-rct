@@ -25,6 +25,8 @@
 #    include "../object/ObjectManager.h"
 #    include "../ride/Ride.h"
 
+uint32_t rct_store_pin_skips(); // drawing/rct_store.cpp
+
 static void RctScrollBench(rct_viewport& viewport, rct_drawpixelinfo& dpi)
 {
     // RCT_RIDES: the park's rides and the music files they play, to know
@@ -129,6 +131,7 @@ static void RctScrollBench(rct_viewport& viewport, rct_drawpixelinfo& dpi)
         std::printf(
             "cull check: %zu views, %zu pixels differ (%zu more differ between two draws of upstream's own)\n", views, different,
             unstable);
+        std::printf("sprite cache: the head went around a sprite of the other thread %u times\n", rct_store_pin_skips());
         return;
     }
     const int w = dpi.width, h = dpi.height;

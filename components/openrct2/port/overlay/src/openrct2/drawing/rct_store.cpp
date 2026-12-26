@@ -123,6 +123,19 @@ namespace
     // One row for each of the two threads that draw.
     rct_g1_element _resolved[2][64];
     uint32_t _resolvedNext[2];
+
+    // The last sprites that each thread took from the ring. One thread
+    // cannot run over its own (RCT_STORE_SAFE_BYTES), but while it draws one
+    // sprite the other thread may bring any number in: the head goes around
+    // the other thread's last ones instead of over them.
+    struct Pin
+    {
+        uint32_t pos, length;
+    };
+    Pin _pins[2][4];
+    uint32_t _pinNext[2];
+    uint32_t _pinSkips;
+    int _self; // the thread that holds the lock: 0, or 1 for the second painter
     rct_store_stats _stats;
 
     void Fail(const char* what)
@@ -239,6 +252,12 @@ namespace
         }
         if (_ringSize < 2 * RCT_STORE_SAFE_BYTES)
             _ringSize = 2 * RCT_STORE_SAFE_BYTES;
+#ifndef RCT_TANMATSU
+        // A test of the pins only: a ring so small that the head meets the
+        // other thread's sprites all the time. Not safe for large sprites.
+        if (const char* tiny = getenv("RCT_STORE_TEST_RING_KB"))
+            _ringSize = static_cast<uint32_t>(atoi(tiny)) * 1024u;
+#endif
         snprintf(_listPath, sizeof(_listPath), "%s.idx", _packPath);
         if (!OpenKept())
         {
@@ -341,15 +360,41 @@ namespace
     uint32_t RingAlloc(uint32_t length)
     {
         length = (length + 3u) & ~3u;
-        if (_head + length > _ringSize)
+        for (int tries = 0; tries < 16; tries++)
         {
-            // The oldest sprites are the ones between the head and the end.
-            while (!_inRing.empty() && _inRing.front().pos >= _head)
+            if (_head + length > _ringSize)
+            {
+                // The oldest sprites are the ones between the head and the end.
+                while (!_inRing.empty() && _inRing.front().pos >= _head)
+                {
+                    Evict(_inRing.front());
+                    _inRing.pop_front();
+                }
+                _head = 0;
+            }
+            // Not over a sprite that the other thread may still draw: the
+            // head jumps past it. What lies before it there is given up.
+            uint32_t past = 0;
+#ifndef RCT_TANMATSU
+            // The test's control: without the pins the fault must show.
+            static const bool noPins = getenv("RCT_STORE_TEST_NO_PINS") != nullptr;
+            if (noPins)
+                break;
+#endif
+            for (const Pin& pin : _pins[_self ^ 1])
+            {
+                if (pin.length != 0 && _head < pin.pos + pin.length && pin.pos < _head + length)
+                    past = std::max(past, (pin.pos + pin.length + 3u) & ~3u);
+            }
+            if (past == 0)
+                break;
+            while (!_inRing.empty() && _inRing.front().pos >= _head && _inRing.front().pos < past)
             {
                 Evict(_inRing.front());
                 _inRing.pop_front();
             }
-            _head = 0;
+            _head = past;
+            _pinSkips++;
         }
         const uint32_t pos = _head;
         while (!_inRing.empty() && _inRing.front().pos >= pos && _inRing.front().pos < pos + length)
@@ -359,6 +404,12 @@ namespace
         }
         _head += length;
         return pos;
+    }
+
+    const uint8_t* Pinned(uint32_t pos, uint32_t length)
+    {
+        _pins[_self][_pinNext[_self]++ % std::size(_pins[_self])] = { pos, length };
+        return _ring + pos;
     }
 
     const uint8_t* Pixels(uint32_t index)
@@ -408,7 +459,7 @@ namespace
             if (ahead >= RCT_STORE_SAFE_BYTES)
             {
                 _stats.hits++;
-                return _ring + e.cachePos;
+                return Pinned(e.cachePos, e.length);
             }
             const uint32_t old = e.cachePos;
             const uint32_t length = e.length;
@@ -417,14 +468,14 @@ namespace
             _entries[index].cachePos = pos;
             _inRing.push_back({ index, pos });
             _stats.hits++;
-            return _ring + pos;
+            return Pinned(pos, length);
         }
         const uint32_t pos = RingAlloc(e.length);
         ReadPixels(_entries[index], _ring + pos);
         _entries[index].cachePos = pos;
         _inRing.push_back({ index, pos });
         _stats.misses++;
-        return _ring + pos;
+        return Pinned(pos, _entries[index].length);
     }
 } // namespace
 
@@ -567,7 +618,9 @@ const uint8_t* rct_store_pixels(const uint8_t* offset)
 {
     if (!rct_store_is_handle(offset))
         return offset;
+    const int self = gRctTwoThreads ? RctPairSelf() : 0;
     std::lock_guard<StoreLock> guard(_lock);
+    _self = self;
     return PixelsOf(offset);
 }
 
@@ -591,6 +644,7 @@ const rct_g1_element* rct_store_resolve(const rct_g1_element* element)
         return element;
     const int self = gRctTwoThreads ? RctPairSelf() : 0;
     std::lock_guard<StoreLock> guard(_lock);
+    _self = self;
     rct_g1_element& out = _resolved[self][_resolvedNext[self]++ % std::size(_resolved[self])];
     out = *element;
     out.offset = const_cast<uint8_t*>(PixelsOf(element->offset));
@@ -783,8 +837,15 @@ void rct_store_rest()
     }
     _bigs.clear();
     _resolvedNext[0] = _resolvedNext[1] = 0;
+    memset(_pins, 0, sizeof(_pins));
     free(_ring);
     _ring = nullptr;
+}
+
+// Times the head went around a sprite of the other thread.
+uint32_t rct_store_pin_skips()
+{
+    return _pinSkips;
 }
 
 void rct_store_get_stats(rct_store_stats* stats)

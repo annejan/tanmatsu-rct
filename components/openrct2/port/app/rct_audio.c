@@ -51,6 +51,18 @@ static void log_line(const char* line) {
     ESP_LOGI(TAG, "%s", line);
 }
 
+#ifndef RCT_RELEASE
+static volatile int tone_hz;
+
+void rct_audio_tone(int hz) {
+    tone_hz = hz;
+}
+
+static int clamp16(int v) {
+    return v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+}
+#endif
+
 // The codec's task: `frames` stereo frames at 44100 Hz.
 static void fill(int16_t* samples, int frames) {
     static int16_t half[512 * 2];
@@ -66,6 +78,22 @@ static void fill(int16_t* samples, int frames) {
             return;
         }
         rct_mix_render(half, n);
+#ifndef RCT_RELEASE
+        // A test tone over the mix (the script's "tone <Hz>"): a microphone
+        // finds one frequency at a volume at which it does not hear the game.
+        if (tone_hz > 0) {
+            static uint32_t phase;
+            const uint32_t  step = (uint32_t)(((uint64_t)tone_hz << 32) / RCT_MIX_RATE);
+            for (int i = 0; i < n; i++) {
+                // A triangle wave: its harmonics are weak, and it needs no sine table.
+                const uint32_t p = phase >> 16;
+                const int      v = (p < 32768 ? (int)p - 16384 : 49152 - (int)p) / 2;
+                half[2 * i]     = (int16_t)clamp16(half[2 * i] + v);
+                half[2 * i + 1] = (int16_t)clamp16(half[2 * i + 1] + v);
+                phase          += step;
+            }
+        }
+#endif
         for (int i = 0; i < n; i++) {
             const int16_t l = half[2 * i], r = half[2 * i + 1];
             samples[4 * i]     = (int16_t)((last_l + l) / 2);
@@ -143,8 +171,10 @@ void rct_audio_start(void) {
     rct_mix_log = log_line;
     rct_mix_init(RCT_GAME_DIR "/Data", EFFECT_CACHE);
     TaskHandle_t handle = NULL;
-    // Above the second painter (5): music must not wait for a picture.
-    if (xTaskCreatePinnedToCoreWithCaps(feeder_task, "rct-sound", FEEDER_STACK, NULL, 6, &handle, 1,
+    // Below the game (5, core 0) and the second painter (5, core 1), on the
+    // core that has time: with priority 6 on core 1 the decoding of one long
+    // effect held a picture up for 0.2 s. A music file has 0.74 s in its ring.
+    if (xTaskCreatePinnedToCoreWithCaps(feeder_task, "rct-sound", FEEDER_STACK, NULL, 4, &handle, tskNO_AFFINITY,
                                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
         ESP_LOGE(TAG, "The task that reads the sound files did not start: no sound");
         rct_mix_close();

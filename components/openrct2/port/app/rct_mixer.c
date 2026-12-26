@@ -45,6 +45,7 @@ void (*rct_mix_log)(const char* line);
 #define RING_MASK   (RING_FRAMES - 1)
 #define CHUNK       1024   // frames that the feeder decodes at a time
 #define FEED_MOST   4096   // frames for one file in one round, so that every file gets its turn
+#define PRIME       8192   // frames that a file has in its ring before its first one is played
 #define BLOCK_MOST  1024
 #define EFFECT_MOST (4u * 1024 * 1024)  // bytes of one effect; the largest of the game is 0.9 MB
 #define IO_BUFFER   4096
@@ -80,7 +81,7 @@ typedef struct {
     uint32_t seek_epoch;
     uint64_t seek_offset;
     // Written by the feeder.
-    uint8_t     opened, failed, eof, started;
+    uint8_t     opened, failed, eof, started, primed;
     uint32_t    fed_epoch;
     FILE*       file;
     char*       io_buffer;
@@ -547,6 +548,14 @@ static bool mix_stream(channel_t* c, stream_t* s, int frames, int l0, int r0, in
     const int32_t  dl = (l1 - l0) * 4096 / frames, dr = (r1 - r0) * 4096 / frames;
     uint32_t       k = 0, frac = s->frac;
     bool           more = true;
+    if (!s->primed) {
+        // A file that begins, or that went to another place: wait for a
+        // stock, so that it does not stutter while the reader is behind.
+        if (avail < PRIME && !eof) {
+            return true;
+        }
+        s->primed = 1;
+    }
     if (s->started && !eof && avail < stats.lowest_fill) {
         stats.lowest_fill = avail;
     }
@@ -591,6 +600,7 @@ void rct_mix_render(int16_t* out, int frames) {
     if (frames <= 0) {
         return;
     }
+    const int64_t t0 = rct_host_time_us();
     memset(acc, 0, sizeof(acc[0]) * 2 * (size_t)frames);
     if (ready) {
         rct_mix_lock();
@@ -655,7 +665,8 @@ void rct_mix_render(int16_t* out, int frames) {
         }
         out[i] = (int16_t)v;
     }
-    stats.peak = peak;
+    stats.peak    = peak;
+    stats.mix_us += (unsigned)(rct_host_time_us() - t0);
 }
 
 // ---------------------------------------------------------------- the feeder
@@ -814,6 +825,7 @@ static bool stream_feed(stream_t* s) {
         s->frac       = 0;
         s->base       = (uint32_t)frame;
         s->eof        = 0;
+        s->primed     = 0;
         s->fed_epoch  = epoch;
         rct_mix_unlock();
         work = true;
@@ -840,6 +852,29 @@ static bool stream_feed(stream_t* s) {
         s->wr += got;
         fed   += got;
         work   = true;
+    }
+    return work;
+}
+
+// One step of the reader took from t0 until now.
+static void step_done(int64_t t0) {
+    const unsigned us = (unsigned)(rct_host_time_us() - t0);
+    stats.feed_us += us;
+    if (us > stats.feed_longest_us) {
+        stats.feed_longest_us = us;
+    }
+}
+
+static bool streams_feed(void) {
+    bool work = false;
+    for (int i = 0; i < STREAMS; i++) {
+        if (streams[i].used) {
+            const int64_t t0 = rct_host_time_us();
+            if (stream_feed(&streams[i])) {
+                step_done(t0);
+                work = true;
+            }
+        }
     }
     return work;
 }
@@ -921,12 +956,15 @@ static bool effect_read(int id, effect_t* out) {
             if (out->pcm != NULL) {
                 uint32_t have = 0;
                 while (have < frames) {
-                    const int got = stb_vorbis_get_samples_short_interleaved(
-                        v, info.channels, out->pcm + (size_t)have * info.channels, (int)((frames - have) * info.channels));
+                    const uint32_t ask = frames - have < 4 * CHUNK ? frames - have : 4 * CHUNK;
+                    const int      got = stb_vorbis_get_samples_short_interleaved(
+                        v, info.channels, out->pcm + (size_t)have * info.channels, (int)(ask * info.channels));
                     if (got <= 0) {
                         break;
                     }
                     have += (uint32_t)got;
+                    // A long effect takes a while to decode: the music goes on.
+                    streams_feed();
                 }
                 out->channels = (uint8_t)info.channels;
                 out->rate     = info.sample_rate;
@@ -953,8 +991,10 @@ static bool effects_feed(void) {
     if (id < 0) {
         return false;
     }
-    effect_t loaded;
-    const bool good = effect_read(id, &loaded);
+    effect_t      loaded;
+    const int64_t t0   = rct_host_time_us();
+    const bool    good = effect_read(id, &loaded);
+    step_done(t0);
     if (!good) {
         free(loaded.pcm);
         say("Sound: the effect %s%s is missing or not a sound", have_css1 ? "of css1.dat, number as in " : "", classic_names[id]);
@@ -981,12 +1021,8 @@ int rct_mix_feed(void) {
     if (!ready) {
         return 0;
     }
-    bool work = effects_feed();
-    for (int i = 0; i < STREAMS; i++) {
-        if (streams[i].used) {
-            work = stream_feed(&streams[i]) || work;
-        }
-    }
+    bool work = streams_feed();
+    work      = effects_feed() || work;
     return work;
 }
 
@@ -1041,5 +1077,6 @@ void rct_mix_stats(rct_mix_stats_t* out) {
     *out              = stats;
     stats.peak        = 0;
     stats.lowest_fill = 0xffffffffu;
+    stats.mix_us = stats.feed_us = stats.feed_longest_us = 0;
     rct_mix_unlock();
 }

@@ -26,6 +26,7 @@
 #include <openrct2/paint/rct_paint_bound.h>
 #include <openrct2/management/Finance.h>
 #include <openrct2/peep/Guest.h>
+#include <openrct2/ride/Ride.h>
 #include <openrct2/platform/platform.h>
 #include <openrct2/scenario/Scenario.h>
 #include <openrct2/interface/Widget.h>
@@ -161,6 +162,7 @@ namespace
         int dx, dy, left, frames;
         int64_t startUs;
         RctPortCounts start;
+        unsigned stepFrames; // the pictures drawn at the last step
     } scrollRun;
 
     // One step of a "scroll" command; true while it runs.
@@ -171,6 +173,11 @@ namespace
         rct_window* w = window_get_main();
         if (scrollRun.left > 0 && w != nullptr)
         {
+            // One step a picture. The engine asks for input more often than
+            // it draws when nothing changed: 60 steps were gone in 17 ms then.
+            if (scrollRun.left < scrollRun.frames && gRctPortCounts.frames == scrollRun.stepFrames)
+                return true;
+            scrollRun.stepFrames = gRctPortCounts.frames;
             w->savedViewPos.x += scrollRun.dx;
             w->savedViewPos.y += scrollRun.dy;
             scrollRun.left--;
@@ -271,6 +278,55 @@ extern "C" void rct_engine_commands(void)
         }
         rct_host_log(all.c_str());
     }
+    else if (sscanf(line, "item %d", &a) == 1)
+    {
+        // A line of the open menu (a dropdown): its lines are 12 pixels high.
+        rct_window* w = window_find_by_class(WC_DROPDOWN);
+        if (w != nullptr)
+        {
+            rct_sdl_point(w->windowPos.x + w->width / 2, w->windowPos.y + 2 + a * 12 + 6);
+        }
+        snprintf(text, sizeof(text), "script: item %d: %s", a, w != nullptr ? "pointed at" : "NO menu is open");
+        rct_host_log(text);
+    }
+    else if (strcmp(line, "ridemusic") == 0)
+    {
+        // For a test of several music files at once: every ride plays music.
+        int rides = 0;
+        for (auto& ride : GetRideManager())
+        {
+            ride.lifecycle_flags |= RIDE_LIFECYCLE_MUSIC;
+            rides++;
+        }
+        snprintf(text, sizeof(text), "script: ridemusic: music is on for %d rides", rides);
+        rct_host_log(text);
+    }
+    else if (sscanf(line, "point %d %d %d %d", &cls, &widx, &a, &b) == 4)
+    {
+        // A place in a widget, counted from its top left corner (a line of a list).
+        rct_window* w = window_find_by_class(static_cast<rct_windowclass>(cls));
+        int count = 0;
+        if (w != nullptr && w->widgets != nullptr)
+        {
+            while (w->widgets[count].type != WindowWidgetType::Last)
+                count++;
+        }
+        if (w == nullptr || widx < 0 || widx >= count)
+        {
+            snprintf(text, sizeof(text), "script: point %d %d: NO such window or widget (%d widgets)", cls, widx, count);
+        }
+        else
+        {
+            const rct_widget& wd = w->widgets[widx];
+            const int x = w->windowPos.x + wd.left + a, y = w->windowPos.y + wd.top + b;
+            rct_sdl_point(x, y);
+            snprintf(
+                text, sizeof(text), "script: point %d %d: at %d,%d (widget %d,%d to %d,%d, type %d, %d widgets)", cls, widx, x, y,
+                static_cast<int>(wd.left), static_cast<int>(wd.top), static_cast<int>(wd.right), static_cast<int>(wd.bottom),
+                static_cast<int>(wd.type), count);
+        }
+        rct_host_log(text);
+    }
     else if (sscanf(line, "point %d %d", &cls, &widx) == 2)
     {
         rct_window* w = window_find_by_class(static_cast<rct_windowclass>(cls));
@@ -329,10 +385,11 @@ extern "C" void rct_engine_commands(void)
         rct_store_get_stats(&s);
         snprintf(
             text, sizeof(text),
-            "script: status: tick %u, month %d, guests %u, cash %lld, tile elements %u, path elements %u, view %d,%d; store: pack "
+            "script: status: tick %u, month %d, guests %u, rides %u, cash %lld, tile elements %u, path elements %u, view %d,%d; store: pack "
             "%llu "
             "bytes (%llu kept, %llu written this run), handles %u, cache hits %u misses %u, read %llu bytes",
             static_cast<unsigned>(gCurrentTicks), static_cast<int>(gDateMonthsElapsed), static_cast<unsigned>(gNumGuestsInPark),
+            static_cast<unsigned>(GetRideManager().size()),
             static_cast<long long>(gCash), elements, paths, window_get_main() != nullptr ? window_get_main()->savedViewPos.x : 0,
             window_get_main() != nullptr ? window_get_main()->savedViewPos.y : 0,
             static_cast<unsigned long long>(s.packBytes),

@@ -21,6 +21,10 @@
 #include "rct_host.h"
 #include "rct_mixer.h"
 
+int64_t rct_host_time_us(void) {
+    return 0;
+}
+
 void rct_mix_lock(void) {}
 void rct_mix_unlock(void) {}
 

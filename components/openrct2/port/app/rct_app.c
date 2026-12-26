@@ -187,9 +187,11 @@ static void heartbeat_task(void* arg) {
         rct_mix_stats(&m);
         ESP_LOGI(TAG,
                  "alive: sound: peak %d of 32767 (%u cut off), channels %u, music files %u (lowest ring %d of %u frames, %u empty "
-                 "blocks), effects played %u, loaded %u, waited %u, kept %u bytes, refused %u; reader's stack left %u",
+                 "blocks), effects played %u, loaded %u, waited %u, kept %u bytes, refused %u; ms a second: mixing %.1f, "
+                 "reading %.1f (longest step %u ms); reader's stack left %u",
                  m.peak, m.clipped, m.channels, m.streams, m.lowest_fill == 0xffffffffu ? -1 : (int)m.lowest_fill, m.ring_frames,
                  m.underruns, m.effects_played, m.effects_loaded, m.effects_late, m.cache_bytes, m.refused,
+                 (double)(m.mix_us / 1e3f / seconds), (double)(m.feed_us / 1e3f / seconds), m.feed_longest_us / 1000,
                  rct_audio_stack_left());
         tpk_sdlog_sync();
     }
