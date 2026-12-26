@@ -481,7 +481,9 @@ extern "C" int rct_engine_main(void)
     try
     {
         // Sprite pixels stay on the card (drawing/rct_store.h): 2 MB of them in memory.
-        rct_store_init(RCT_DIR "/user/sprites.pak", 2 * 1024 * 1024);
+        const std::string dataDir = rct_host_data_dir();
+        const std::string pack = dataDir + "/user/sprites.pak";
+        rct_store_init(pack.c_str(), 2 * 1024 * 1024);
 
         const std::string park = startPark();
 #ifndef RCT_RELEASE
@@ -504,9 +506,11 @@ extern "C" int rct_engine_main(void)
         std::vector<const char*> argv = { "openrct2" };
         if (!park.empty())
             argv.push_back(park.c_str());
-        argv.push_back("--user-data-path=" RCT_DIR "/user");
+        const std::string userArg = "--user-data-path=" + dataDir + "/user";
+        const std::string dataArg = "--rct2-data-path=" + dataDir;
+        argv.push_back(userArg.c_str());
         argv.push_back("--openrct2-data-path=" RCT_DIR "/openrct2");
-        argv.push_back("--rct2-data-path=" RCT_DIR);
+        argv.push_back(dataArg.c_str());
         // For a look at a start that fails: every step of the engine in the
         // log, when verbose.txt begins with a "v" (a file on the card cannot
         // be removed over badgelink, so its text is the switch).

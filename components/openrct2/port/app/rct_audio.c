@@ -19,6 +19,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "rct_app.h"
+#include "rct_host.h"
 #include "rct_mixer.h"
 #include "rct_tanmatsu.h"
 #include "tpk_audio.h"
@@ -182,7 +183,9 @@ void rct_audio_start(void) {
         return;
     }
     rct_mix_log = log_line;
-    rct_mix_init(RCT_GAME_DIR "/Data", EFFECT_CACHE);
+    static char sounds[80];
+    snprintf(sounds, sizeof(sounds), "%s/Data", rct_host_data_dir());
+    rct_mix_init(sounds, EFFECT_CACHE);
     TaskHandle_t handle = NULL;
     // Below the game (5, core 0) and the second painter (5, core 1), on the
     // core that has time: with priority 6 on core 1 the decoding of one long

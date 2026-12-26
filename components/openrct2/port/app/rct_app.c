@@ -116,6 +116,37 @@ static void fatal(const char* text) {
     rct_tanmatsu_quit();
 }
 
+// The folder with the game's files: RCT_GAME_DIR, or a folder in it that
+// data.txt names (one word, like "rct2"), for a second edition of the game
+// on the same card. A name without game files in it is not used.
+const char* rct_host_data_dir(void) {
+    static char dir[64];
+    if (dir[0] == 0) {
+        strcpy(dir, RCT_GAME_DIR);
+        FILE* f = fopen(RCT_GAME_DIR "/data.txt", "r");
+        if (f != NULL) {
+            char name[24] = "";
+            if (fscanf(f, "%23s", name) == 1) {
+                bool plain = name[0] != 0;
+                for (const char* c = name; *c != 0; c++) {
+                    plain = plain && ((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '-' || *c == '_');
+                }
+                char probe[96];
+                snprintf(probe, sizeof(probe), RCT_GAME_DIR "/%s/Data/g1.dat", name);
+                struct stat st;
+                if (plain && stat(probe, &st) == 0) {
+                    snprintf(dir, sizeof(dir), RCT_GAME_DIR "/%s", name);
+                    ESP_LOGI(TAG, "The game's files: %s (data.txt)", dir);
+                } else {
+                    ESP_LOGW(TAG, "data.txt names \"%s\", which has no Data/g1.dat: %s is used", name, dir);
+                }
+            }
+            fclose(f);
+        }
+    }
+    return dir;
+}
+
 static bool exists(const char* path) {
     struct stat st;
     return stat(path, &st) == 0;
@@ -148,13 +179,21 @@ static void prepare_files(void) {
     }
     // What a new player meets first: say which files are not there, and
     // where each comes from.
-    static const struct {
+    static char game_paths[3][96], game_what[3][96];
+    const char* dir = rct_host_data_dir();
+    snprintf(game_paths[0], sizeof(game_paths[0]), "%s/Data/g1.dat", dir);
+    snprintf(game_paths[1], sizeof(game_paths[1]), "%s/ObjData", dir);
+    snprintf(game_paths[2], sizeof(game_paths[2]), "%s/Scenarios", dir);
+    snprintf(game_what[0], sizeof(game_what[0]), "%s/Data/g1.dat", dir + strlen(RCT_SD_MOUNT));
+    snprintf(game_what[1], sizeof(game_what[1]), "%s/ObjData/   (the objects)", dir + strlen(RCT_SD_MOUNT));
+    snprintf(game_what[2], sizeof(game_what[2]), "%s/Scenarios/ (the parks)", dir + strlen(RCT_SD_MOUNT));
+    const struct {
         const char* path;
         const char* what;
     } game[] = {
-        {RCT_GAME_DIR "/Data/g1.dat", RCT_FOLDER "/Data/g1.dat"},
-        {RCT_GAME_DIR "/ObjData", RCT_FOLDER "/ObjData/   (the objects)"},
-        {RCT_GAME_DIR "/Scenarios", RCT_FOLDER "/Scenarios/ (the parks)"},
+        {game_paths[0], game_what[0]},
+        {game_paths[1], game_what[1]},
+        {game_paths[2], game_what[2]},
     }, engine[] = {
         {RCT_GAME_DIR "/openrct2/g2.dat", RCT_FOLDER "/openrct2/g2.dat"},
         {RCT_GAME_DIR "/openrct2/language/en-GB.txt", RCT_FOLDER "/openrct2/language/"},
@@ -195,6 +234,9 @@ static void prepare_files(void) {
         fatal(text);
     }
     mkdir(RCT_GAME_DIR "/user", 0777);
+    static char user[96];
+    snprintf(user, sizeof(user), "%s/user", dir);
+    mkdir(user, 0777);
 }
 
 #ifndef RCT_RELEASE
