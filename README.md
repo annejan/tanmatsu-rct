@@ -7,11 +7,16 @@ original game's limits and its park file.
 Status of 0.1.0, measured on the badge with the scenarios Forest Frontiers and Bumbly Beach of
 RollerCoaster Tycoon Classic:
 
-- A park loads in 20 to 30 seconds (the first start of a data set takes about 3 minutes once) and runs
-  at the game's full speed of 40 updates a second, with 36 pictures a second in a quiet park while the
-  view stands still.
-- While the view scrolls: 23 to 31 pictures a second in Forest Frontiers; 10 to 28 in Bumbly Beach with
-  250 guests and four rides.
+- A park loads in 20 to 30 seconds and runs at the game's full speed of 40 updates a second, with 36
+  pictures a second in a quiet park while the view stands still. The first start with new game files
+  takes longer, once: the lists of parks and track designs are made (a bar shows it), and the first
+  start of each park writes its sprites to a cache (minutes).
+- While the view scrolls: 23 to 31 pictures a second in Forest Frontiers; 10 to 14 across the rides of
+  Bumbly Beach with 250 guests and four rides with music.
+- The two toolbars have a plain background. In the original they are see-through, and the game then
+  paints the park under them again at every step of a scroll: 8 pictures a second in place of 12 in
+  Bumbly Beach. A file `/sd/rct/seethrough.txt` that begins with `y` gives the see-through toolbars
+  back.
 - Sound effects, ride music, the crowd and the title music, from RollerCoaster Tycoon Classic's `.ogg`
   files or RollerCoaster Tycoon 1 and 2's `css*.dat`. The log shows the mix; **no person has heard it
   yet**.
@@ -21,10 +26,11 @@ RollerCoaster Tycoon Classic:
 - One park is in memory at a time. When you choose another park ("New Game", "Load Game", from a park
   or from the title screen), the app saves the park you leave as an autosave, starts again and opens
   your choice: that takes about 25 seconds.
-- Not tested: a park larger than Bumbly Beach on the badge, the game's full data set on the card,
-  RollerCoaster Tycoon 2's own files (the tests used RollerCoaster Tycoon Classic).
-- A larger park may not fit: Bumbly Beach leaves 6.5 MB of memory free, a save needs 5 MB of it, and the
-  largest ready-made park needs 30 MB on a PC. An autosave pauses the game for 3 seconds.
+- Not tested on the badge: a park larger than Bumbly Beach, and RollerCoaster Tycoon 2's own files (the
+  tests used RollerCoaster Tycoon Classic, all of it on the card).
+- A larger park may not fit: Bumbly Beach leaves 6.5 MB of memory free and a save needs 5 MB of it. A
+  park that does not fit gives the message "Not enough memory for this park" on the title screen. An
+  autosave pauses the game for 3 seconds.
 
 ## Game data
 
@@ -39,6 +45,8 @@ This repository and the app do not include game data. You need your own copy of 
 /sd/rct/Scenarios/               the parks (*.SC6, or *.sea of RollerCoaster Tycoon Classic)
 /sd/rct/openrct2/                the folder "data" of OpenRCT2 0.3.5.1: g2.dat, language/, object/
 /sd/rct/start.txt                optional: the park to open when no park was open before, one path
+/sd/rct/data.txt                 optional: the name of a folder in /sd/rct with a second edition's files
+/sd/rct/seethrough.txt           optional: "y" for the original's see-through toolbars (slower scrolling)
 /sd/rct/user/                    made by the app: your saved parks, the settings, the sprite cache
 ```
 
@@ -61,14 +69,23 @@ The app opens the park that was open the last time. The first time it shows the 
 choose "Start New Game" for the list of parks, or "Continue Saved Game" for a save. A park that does not
 load is not tried again: the app shows the title screen the next time.
 
+**Two editions on one card.** RollerCoaster Tycoon 2's files and RollerCoaster Tycoon Classic's do not
+mix in one folder (`g1.dat` differs). Put the second edition in a folder of its own with the same three
+folders, like `/sd/rct/rct2/Data`, `/sd/rct/rct2/ObjData` and `/sd/rct/rct2/Scenarios`, and write that
+folder's name (`rct2`) in `/sd/rct/data.txt`. Its saved parks and its sprite cache go to
+`/sd/rct/rct2/user`. An empty `data.txt` gives the files in `/sd/rct` back.
+
+**Without music.** The music files are the largest part and the game plays without them: leave out
+`css2.dat` and higher (or Classic's `css*.ogg`). The first time a ride asks for music that is not
+there, the game says so once.
+
 `start.txt` is optional. It names the park to open when no park was open before, like
 `/sd/rct/Scenarios/name.SC6` or `/sd/rct/user/save/<name>.sv6`.
 
 **One park or everything.** The whole of RollerCoaster Tycoon Classic is 357 MB in 2,708 files. One park
 needs a tenth of that. `tools/make-data.py` packs the files that one park needs into archives of 12 MB
 (`rct-1.tgz`, `rct-2.tgz`); copy them to `/sd/rct` and the app unpacks them at its next start. Only this
-small set was tested on the badge. The full set should work (the app reads no more of it than a park
-needs) but nobody tried it there.
+small set and the whole of RollerCoaster Tycoon Classic were tested on the badge.
 
 The first time a park's objects are used, the app writes their sprites to
 `/sd/rct/user/sprites.pak`; that start takes minutes, later starts 20 seconds. Delete `sprites.pak` and

@@ -8,20 +8,27 @@ The first release.
   is a file on the SD card (`rct.plg`) that the app loads into PSRAM; sprite pixels stay on the card.
 - A park (RollerCoaster Tycoon Classic's data) loads in 20 to 30 seconds and runs at the game's full
   speed. Forest Frontiers: 36 pictures a second with a still view and 23 to 31 while the view scrolls
-  (two cores paint). Bumbly Beach with 250 guests and four rides: 10 to 28 while it scrolls.
+  (two cores paint). Bumbly Beach with 250 guests and four rides with music: 10 to 14 across the rides.
+- One park is in memory at a time. "New Game" and "Load Game", from a park or from the title screen,
+  save the park you leave as an autosave and start the app again with your choice (about 25 seconds).
+  The app opens the park that was open last; the first time it shows the title screen.
+- The toolbars have a plain background, which makes scrolling half as fast again; `seethrough.txt` on
+  the card gives the original's see-through toolbars.
 - Sound effects, ride music, the crowd and the title music, from RollerCoaster Tycoon Classic's `.ogg`
-  files or the `css*.dat` files of RollerCoaster Tycoon 1 and 2. The volume keys set the volume.
+  files or the `css*.dat` files of RollerCoaster Tycoon 1 and 2. The volume keys set the volume. The
+  game plays without the music files and says so once.
 - The badge's keyboard and a USB mouse.
 - Parks are saved in `/rct/user/save` on the SD card.
+- A second edition of the game can be in a folder of its own on the card (`data.txt`).
+- The first screen names the game files that are missing and where they come from.
 
 Known limits:
 
 - No person has heard the sound yet; the test was the mixer's output in the log.
-- The app opens one park: the one that `start.txt` names, or the first in `Scenarios`. The game's "New
-  Game" and "Load Game" windows open, but a second park does not fit in the memory beside the first:
-  the game then shows its title screen.
-- Forest Frontiers and Bumbly Beach were run, with the files that these two parks need. A larger park
-  may not fit in the memory, or may not save.
-- A busy park scrolls at 10 pictures a second across its rides.
+- Bumbly Beach is the largest park that was run. A larger park may not fit in the memory, or may not
+  save; a park that does not fit gives "Not enough memory for this park" on the title screen.
+- RollerCoaster Tycoon 2's own files were checked on a PC, not on the badge.
+- A busy park scrolls at 10 to 14 pictures a second across its rides.
 - An autosave pauses the game for 3 seconds.
-- The first start with new game files takes about 3 minutes.
+- The first start with new game files makes the lists of parks and track designs, and the first start
+  of a park writes its sprites to a cache: minutes, once.
