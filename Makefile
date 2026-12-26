@@ -18,7 +18,7 @@ APP_DIR ?= /int/apps/$(APP_SLUG)
 
 # Build parameters
 # RELEASE=1: no log or console (sdkconfigs/release, which keeps the crash
-# record), in a build folder of its own, with S2_RELEASE defined.
+# record), in a build folder of its own, with RCT_RELEASE defined.
 RELEASE ?= 0
 ifeq ($(RELEASE), 1)
 VARIANT := -release

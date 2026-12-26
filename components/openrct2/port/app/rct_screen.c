@@ -119,7 +119,7 @@ static bool begin(void) {
         }
     }
     memset(buffer, 0, panel_w * panel_h * sizeof(uint16_t));
-    paragraph(32, "The Settlers II (Return to the Roots)", GOLD);
+    paragraph(32, "RollerCoaster Tycoon 2 (OpenRCT2)", GOLD);
     return true;
 }
 

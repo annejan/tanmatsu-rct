@@ -159,6 +159,22 @@ click 620 300                           engine status, shot c2-loaded        mar
 engine save test1 (the fault)           power                              endloop, end
 ```
 
+## Playtest by the owner (2026-12-26, about 01:35)
+
+The build of 25 December 19:05 (`7b897ed`: `application.bin` 891,056 bytes with its `rct.plg`), started by
+the owner at the badge. Their words: "It says The Settelers II (Return bla .. )" and "Loading the park ...
+it loaded the park". So a park loaded for a person, on the panel, for the first time. What they did in the
+park is not known here.
+
+The wrong name was the heading of the start screen, left from the sibling port
+(`port/app/rct_screen.c`: "The Settlers II (Return to the Roots)"). It is "RollerCoaster Tycoon 2
+(OpenRCT2)" now. A search of the port (not the OpenRCT2 tree) for other text of the sibling that a player
+can see found none: the loading and error screens, the missing-data messages, the log's first line
+("rct for Tanmatsu") and the launcher's title were right already. Two leftovers that no player sees are
+fixed too (the USB mouse task's name `s2-usb`, `S2_RELEASE` in a Makefile comment). Still a leftover:
+`tools/reuse-check.sh` names `metadata/LICENSE` and `tools/mklicense.sh`, which this project does not
+have yet.
+
 ## Not verified
 
 - Play by a person: no ride was built, no guest was in the park (the scenario starts closed), no month
@@ -311,6 +327,13 @@ engine save test1 (the fault)           power                              endlo
 - The port kit's crash record did not catch a `Stack protection fault`: the badge went to the launcher
   and the next start found no record. The console had the only line. Source: run 7. Badge: yes.
   Belongs: port-kit, `tpk_crashlog` (check the panic handler's path for this fault), diagnostics.md.
+- A port started from a sibling keeps the sibling's name in places that no test reads: the heading of
+  the start screen said "The Settlers II (Return to the Roots)" through ten badge runs, because every
+  check was a log line or a frame dump of the game, and the start screen is gone by then. The owner saw
+  it in the first second. After the copy: `grep -rniE "<sibling's name>|<its prefix>_" ` over the port's
+  own files, and look at the first screen once (`badge_look` or a frame dump before the engine starts).
+  Source: `port/app/rct_screen.c`, this commit; the owner's playtest of 2026-12-26. Badge: yes.
+  Belongs: SKILL.md, "start from a sibling port": a rename check as a step.
 - A file on the card cannot be removed over badgelink with the MCP tools. A switch that is "the file
   exists" stays on for ever: let the file's first character be the switch. An index file that must be
   made again: upload a few bytes over it. Source: `rct_engine.cpp` (verbose.txt); badge run 4 (the object
