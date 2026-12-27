@@ -11,6 +11,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -23,6 +24,7 @@
 #include "rct_mixer.h"
 #include "rct_tanmatsu.h"
 #include "tpk_audio.h"
+#include "bsp/audio.h"
 
 static const char TAG[] = "rct-audio";
 
@@ -82,6 +84,11 @@ static void fill(int16_t* samples, int frames) {
             return;
         }
         rct_mix_render(half, n);
+        // Volume 0 is silence, not "very soft": the mixer runs, the codec
+        // gets zeros and the amplifier is off (rct_audio_volume_step).
+        if (volume == 0) {
+            memset(half, 0, (size_t)n * 2 * sizeof(half[0]));
+        }
 #ifndef RCT_RELEASE
         // A test tone over the mix (the script's "tone <Hz>"): a microphone
         // finds one frequency at a volume at which it does not hear the game.
@@ -172,6 +179,7 @@ void rct_audio_volume_step(int step) {
     volume = v < 0 ? 0 : v > 100 ? 100 : v;
     if (started) {
         tpk_audio_set_volume(volume);
+        bsp_audio_set_amplifier(volume > 0);
     }
     atomic_store(&volume_dirty, true);
 }
@@ -225,8 +233,12 @@ void rct_audio_start(void) {
         ESP_LOGE(TAG, "The codec did not start: no sound");
         return;
     }
+    // tpk_audio_start switches the amplifier on.
+    if (volume == 0) {
+        bsp_audio_set_amplifier(false);
+    }
     started = true;
-    ESP_LOGI(TAG, "Sound started, volume %d%%", volume);
+    ESP_LOGI(TAG, "Sound started, volume %d%%%s", volume, volume == 0 ? ": silent, the amplifier is off" : "");
 }
 
 void rct_audio_stop(void) {
