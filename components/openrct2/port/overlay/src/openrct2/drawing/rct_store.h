@@ -60,6 +60,10 @@ inline bool rct_store_is_handle(const uint8_t* offset)
 // `dataStart` in the file and has `dataSize` bytes. The offsets become handles.
 void rct_store_adopt_file(const char* path, uint64_t dataStart, uint32_t dataSize, rct_g1_element* elements, uint32_t count);
 
+// A file name beside the pack for a file that lives for one call: a large
+// object is decoded to it and read from there in pieces.
+const char* rct_store_temp_path();
+
 // Copy `length` bytes of sprite pixels to the pack file; returns the handle.
 uint8_t* rct_store_put(const uint8_t* data, size_t length);
 // Give a handle of rct_store_put() back. A real pointer is deleted with delete[].
@@ -97,5 +101,10 @@ const uint8_t* rct_store_pixels(const uint8_t* offset);
 // Gives the cache's memory back; the next sprite that is drawn makes it
 // again. For the moments when memory is shortest: a park that loads.
 void rct_store_rest();
+// As rct_store_rest(), and with `small` the cache that the next sprite makes
+// is the smallest one. For the import of a park's game state, which reads
+// only the palette while the park's 4.6 MB are in memory: call it again
+// with false when that is over.
+void rct_store_small(bool small);
 
 void rct_store_get_stats(rct_store_stats* stats);

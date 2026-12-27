@@ -20,6 +20,7 @@ path = [
     "README.md",
     "CHANGELOG.md",
     "NOTES.md",
+    "PARKS.md",
     "SCOUT.md",
     "scout/**",
     "REUSE.toml",

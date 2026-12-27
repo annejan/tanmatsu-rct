@@ -9,6 +9,10 @@ The first release.
 - A park (RollerCoaster Tycoon Classic's data) loads in 20 to 30 seconds and runs at the game's full
   speed. Forest Frontiers: 36 pictures a second with a still view and 23 to 31 while the view scrolls
   (two cores paint). Bumbly Beach with 250 guests and four rides with music: 10 to 14 across the rides.
+- Memory for larger parks: an object's sprite table is not kept twice, tables that grow are in pieces,
+  a large object is decoded from the card in pieces, and the sprite cache is small while a park loads.
+  On a PC 101 of the 139 parks of RollerCoaster Tycoon Classic should fit (`PARKS.md`); on the badge
+  this is not tried yet.
 - One park is in memory at a time. "New Game" and "Load Game", from a park or from the title screen,
   save the park you leave as an autosave and start the app again with your choice (about 25 seconds).
   The app opens the park that was open last; the first time it shows the title screen.

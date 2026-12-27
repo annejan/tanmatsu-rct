@@ -803,6 +803,87 @@ the other two runs from the console only. "The boot watchdog: off after 0 tries"
 - A park that fails leaves no `last.txt`: the next start goes to the title screen, not to the same
   failure.
 
+## Memory: more parks should fit (2026-12-27, evening; PC only, nothing of it on the badge yet)
+
+Three of the six parks that were tried on the badge did not fit. The questions were: which of all
+parks fit, where the memory goes, and what can go.
+
+**The measurement.** `tools/host/park-memory.sh` loads each park of both editions with the patched PC
+build, a new sprite pack and the badge's cache of 2 MB, under `tools/host/heap-peak.c` (an
+`LD_PRELOAD` that counts the bytes allocated at the same time). `park-memory-table.py` gives the
+verdict. The model is two numbers of the build before this work: Dynamite Dunes, the largest park that
+fitted on the badge, peaks at 19.91 MB on the PC; Evergreen Gardens, the smallest that did not, at
+22.20 MB. At or under 19.95 is "fits", at or over 22.15 is "no", between them "unknown". It gets the
+six parks right, and it can do no other: three are under the gap and three over it. It is the PC's
+64-bit count, so only the order of the parks is used, and it does not know of memory in pieces.
+
+| | fits | unknown | no | of the "no": total / one block of 5.8 MB / both |
+|---|---|---|---|---|
+| Classic, 139 parks, before | 13 | 20 | 106 | 71 / 29 / 6 |
+| Classic, after | 101 | 35 | 3 | 3 / 0 / 0 |
+| RollerCoaster Tycoon 2, 57 parks, before | 9 | 14 | 34 | 18 / 16 / 0 |
+| RollerCoaster Tycoon 2, after | 55 | 2 | 0 | |
+
+After: Evergreen Gardens 17.31, Crazy Castle 18.11 (Classic's file) and 17.41 (RCT2's), Six Flags
+Magic Mountain 19.14 (RCT2's) are "fits"; Crazy Craters 21.30 is "unknown"; Megaworld Park 22.44,
+Tycoon Park 26.15 and one more are "no". The list of all parks: `PARKS.md`.
+
+**Where the badge's 32 MB of PSRAM go** (measured on the badge: the first four lines; the rest are the
+PC's call sites at the peak with 32-bit sizes, estimates, for a park with 100,000 sprites of objects
+such as Crazy Castle):
+
+| what | MB | after |
+|---|---|---|
+| before the engine: frame buffers, launcher, sound, the app | 11.7 | |
+| the engine plugin: code, data, its fixed tables (10,000 guests and vehicles are 2.6 MB of it) | 10.4 | |
+| the engine's start: g1.dat's table, the list of 4,351 objects, the texts | 0.8 | |
+| **left for a park** | **9.1** | |
+| the park as its file stores it (`S6Importer`), until the import is over | 4.6 | 4.6 |
+| the sprite cache | 2.0 | 0.5 while a park loads, 2.0 when it is drawn |
+| each object's own table of its sprites, 16 bytes each, in vectors of up to twice the size | 1.6 to 3 | 0 |
+| the engine's list of all objects' sprites, 16 bytes each (one block, copied when it grew) | 1.6 | 1.6 in pieces |
+| the store's entries, 12 bytes a sprite (a vector of 160,000) | 1.9 | 1.6 in pieces |
+| the map, its index, what the import makes | 2 | 2 |
+| the park's file as read from the card | 0.4 | 0.4 |
+| only for a park with a large object (ARRX, 35 of the 139): the object's file and its decoded form | 5.8 + 5.6 | 0.3 |
+
+**What was built** (all in `patch_engine.py` and `rct_store.cpp`):
+1. `ImageTable::Lend()` and `TakeBack()`: an object gives its sprite table's memory back when
+   `Load()` has copied it to the engine's list, and reads it from there again before `Unload()`.
+2. An object is loaded as soon as it is made (`ObjectManager::LoadObjects`), so the tables are not
+   all in memory at the end of the first loop. One thread, so the order of the loads is the same.
+3. The store's entries in pieces of 8,192 (`Pieces<Entry>`), as the engine's sprite list of the
+   commit before.
+4. A legacy object's sprites go from the decoded file straight to the store (`ImageTable::Read`),
+   without upstream's second block of the same size.
+5. An RLE chunk of 256 KB and more is decoded from the card 64 KB at a time (`RlePass`), and an
+   object of 1 MB and more is decoded to a file beside the pack (`ReadChunkToFile`,
+   `rct_store_temp_path`) and its sprites are read through a window of 256 KB. Costs a first load of
+   such an object one more write and read of its size; a second load reads no object file.
+6. `rct_store_small()`: the sprite cache is 512 KB from the unloading of the old park to the end of
+   the import, and the importer is freed right after the import.
+
+**Checks, PC:** `compare.sh` 9 pictures equal after each step; the sprite pack of three parks is the
+same to the byte with every object forced through the file and the window (`RCT_OBJECT_FILE_FROM=1`)
+and with every chunk forced through the pieces (`RCT_RLE_PIECES_FROM=1`); `save-test.sh` equal;
+`readme-files-test.sh` 4 PASS; new `second-park-test.sh` (a park loaded after another one in the same
+run, which is what `TakeBack()` is for, and what every start on the badge does after the title
+screen): 3 equal, no "images were not freed".
+
+**Speed, PC (callgrind):** a whole picture of Bumbly Beach's ride row 13,335,870 instructions before
+and 13,337,986 after (+0.02 %); the load and one picture 711.4 million and 713.8 million (+0.3 %).
+The cache that reads the card while drawing is as it was: 2 MB when a park is drawn. Estimates, not
+measured: the first load of a park with ARRX takes some seconds more; the small cache during a first
+load makes the measuring of vehicles read the card more.
+
+**Not done, with estimates:** the two per-sprite tables as one (28 bytes to about 20: 0.8 MB for
+100,000 sprites); the park's 4.6 MB (it could be read after the objects, which only moves it); the
+plugin's fixed tables.
+
+**Not known:** everything about the badge. The model's gap; whether the free memory is in pieces
+large enough after a load (the park's 4.6 MB are one block); whether `TakeBack()` holds when the
+title screen's park is left with little memory free (it allocates a table again for a moment).
+
 ## State on 2026-12-26, 16:20
 
 - On the badge since 17:33: the debug build with the music fix (app crc32 0xa1aace86) and its `rct.plg`
@@ -1228,6 +1309,24 @@ the other two runs from the console only. "The boot watchdog: off after 0 tries"
   the README's list, with a new user folder. A folder with the whole game hides a forgotten file (it
   stopped Grim Fandango on the owner's card), and the same check finds wrong counts. Source:
   `tools/host/readme-files-test.sh`. Badge: no. Belongs: port-game, before a release.
+- Before cutting memory, make a table of every level or park from a headless PC load under an
+  `LD_PRELOAD` that counts the bytes allocated at the same time, with two limits from the levels
+  that were tried on the badge (the largest that fitted, the smallest that did not) and "unknown"
+  between them. It took 6 minutes for 196 parks and showed that 13 of 139 fitted, where six tries on
+  the badge had said "half". `heaptrack` on one park then names the call sites at the peak. Source:
+  `tools/host/park-memory.sh`, `heap-peak.c`; NOTES.md "Memory: more parks should fit". Badge: no (the
+  limits are from the badge). Belongs: port-game, memory.
+- Look for the same data held two or three times before looking for a smaller format: here each
+  sprite had a record in its object, one in the engine's list and one in the sprite store, and the
+  largest object file was in memory as stored and as decoded. Source: the same section. Badge: no.
+  Belongs: port-game, memory.
+- A test that makes and removes its own folder of links must not run while another test reads that
+  folder: `readme-files-test.sh` made 47 of 196 park loads fail in the table that ran beside it.
+  Source: this session. Badge: no. Belongs: port-game, PC tests.
+- Force a new code path on the PC for every input with an environment variable (here: every object
+  through the file and window, every chunk through the pieces) and compare the output to the byte
+  (the sprite pack's hash), not only the pictures. Source: `RCT_OBJECT_FILE_FROM`,
+  `RCT_RLE_PIECES_FROM` in `patch_engine.py`. Badge: no. Belongs: port-game, PC tests.
 - The app must not rename or delete an asset that the app repository installed: keep the archive and
   decide by a version file in the unpacked folder. Source: `rct_app.c`. Badge: no (not checked what the
   launcher does with a renamed asset). Belongs: tanmatsu, app repository.

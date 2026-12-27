@@ -18,6 +18,7 @@ extern "C" void rct_host_log(const char* line);
 #include <cstring>
 #include <atomic>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unistd.h>
@@ -89,9 +90,47 @@ namespace
     // Not a recursive one: what would wait for ever on the badge waits for ever here too.
     using StoreLock = std::mutex;
 #endif
+    // What the store uses of a vector, over pieces of 8192 that never move:
+    // a vector asks for its new size in one block beside the old one (1.9 MB
+    // beside 1 MB for a park with 100,000 sprites), and keeps up to half of
+    // it unused.
+    template<typename T> class Pieces
+    {
+    public:
+        static constexpr size_t kPiece = 8192;
+        size_t size() const
+        {
+            return _size;
+        }
+        size_t capacity() const
+        {
+            return _pieces.size() * kPiece;
+        }
+        void reserve(size_t)
+        {
+        }
+        void push_back(const T& value)
+        {
+            if (_size == capacity())
+            {
+                _pieces.push_back(std::make_unique<T[]>(kPiece));
+            }
+            _pieces[_size / kPiece][_size % kPiece] = value;
+            _size++;
+        }
+        T& operator[](size_t index)
+        {
+            return _pieces[index / kPiece][index % kPiece];
+        }
+
+    private:
+        std::vector<std::unique_ptr<T[]>> _pieces;
+        size_t _size = 0;
+    };
+
     StoreLock _lock;
     bool _ready;
-    std::vector<Entry> _entries;
+    Pieces<Entry> _entries;
     std::vector<uint32_t> _free;
     std::vector<FILE*> _files;
     FILE* _pack;
@@ -101,6 +140,7 @@ namespace
     std::vector<uint8_t> _writeBuffer;
     uint64_t _writeBufferAt;
 
+    bool _small; // rct_store_small(): the next ring is the smallest one
     uint8_t* _ring;
     uint32_t _ringSize, _head;
     std::deque<InRing> _inRing;
@@ -427,7 +467,13 @@ namespace
             static uint32_t wanted;
             if (wanted == 0)
                 wanted = _ringSize;
-            for (_ringSize = wanted;; _ringSize -= 256u * 1024u)
+            // While a park's game state is imported (rct_store_small) only
+            // a ride's vehicles are drawn to measure them and the palette is
+            // read. 512 KB: a sprite of the largest size that the ring takes
+            // (RCT_STORE_BIG_BYTES) cannot land on the palette that was
+            // handed out just before it.
+            const uint32_t first = _small ? std::min<uint32_t>(wanted, 512u * 1024u) : wanted;
+            for (_ringSize = first;; _ringSize -= 256u * 1024u)
             {
                 _ring = static_cast<uint8_t*>(RCT_STORE_ALLOC(_ringSize));
                 if (_ring != nullptr || _ringSize < 768u * 1024u)
@@ -437,7 +483,7 @@ namespace
                 Fail("no memory for the cache");
             _stats.cacheBytes = _ringSize;
 #ifdef RCT_TANMATSU
-            if (_ringSize != wanted)
+            if (_ringSize != first)
                 rct_host_log("rct_store: a smaller sprite cache, the memory is in pieces");
 #endif
         }
@@ -497,6 +543,15 @@ namespace
         return Pinned(pos, _entries[index].length);
     }
 } // namespace
+
+const char* rct_store_temp_path()
+{
+    static char path[sizeof(_packPath) + 8];
+    std::lock_guard<StoreLock> guard(_lock);
+    Ready();
+    snprintf(path, sizeof(path), "%s.tmp", _packPath);
+    return path;
+}
 
 void rct_store_init(const char* packPath, size_t cacheBytes)
 {
@@ -870,6 +925,13 @@ void rct_store_rest()
     memset(_pins, 0, sizeof(_pins));
     free(_ring);
     _ring = nullptr;
+}
+
+void rct_store_small(bool small)
+{
+    rct_store_rest();
+    std::lock_guard<StoreLock> guard(_lock);
+    _small = small;
 }
 
 // Times the head went around a sprite of the other thread.

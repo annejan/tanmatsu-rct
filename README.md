@@ -32,8 +32,8 @@ RollerCoaster Tycoon Classic:
   tests used RollerCoaster Tycoon Classic, all of it on the card).
 - A larger park may not fit: Bumbly Beach leaves 6.5 MB of memory free and a save needs 5 MB of it. A
   park that does not fit gives the message "Not enough memory for this park" on the title screen.
-  Seen on the badge: Forest Frontiers, Bumbly Beach and Dynamite Dunes fit; Evergreen Gardens, Crazy
-  Craters and Crazy Castle do not. A park with many kinds of rides and scenery is the large one. An
+  A park with many kinds of rides and scenery is the large one. `PARKS.md` lists which parks should
+  fit, from a measurement on a PC. An
   autosave pauses the game for 3 seconds.
 
 ## Game data

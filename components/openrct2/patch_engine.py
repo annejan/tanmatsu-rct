@@ -56,7 +56,15 @@ PATCHES = {
         std::vector<std::unique_ptr<rct_g1_element[]>> _pieces;
     };
 } // namespace
-static ImageListElements _imageListElements;""", 1),
+static ImageListElements _imageListElements;
+
+// The sprite of an object as the list holds it: its pixels are a handle of
+// the store, not a pointer. For ImageTable::TakeBack().
+const rct_g1_element* rct_image_list_raw(uint32_t imageId)
+{
+    const size_t idx = static_cast<size_t>(imageId) - SPR_IMAGE_LIST_BEGIN;
+    return imageId >= SPR_IMAGE_LIST_BEGIN && idx < _imageListElements.size() ? &_imageListElements[idx] : nullptr;
+}""", 1),
         ("_imageListElements.resize(std::max<size_t>(256, _imageListElements.size() * 2));",
          "_imageListElements.resize(_imageListElements.size() + ImageListElements::kPiece);", 1),
         # g1.dat: keep the index, leave the 16.5 MB of pixels in the file
@@ -626,10 +634,16 @@ bool context_load_park_from_file(const utf8* path)
                 // the new park's objects beside them, and a park that was opened
                 // from inside a game then had 2.5 MB free and failed.
                 _objectManager->UnloadAll();
+                // A ride that is loaded for the first time draws its vehicles
+                // to measure them, and the import reads the palette: a small
+                // sprite cache until the park's 4.6 MB are gone.
+                rct_store_small(true);
                 _objectManager->LoadObjects(result.RequiredObjects);
                 rct_store_sync();
-                rct_store_rest();
                 parkImporter->Import();
+                // The park's 4.6 MB as the file has them go now, not at the end of this function.
+                parkImporter.reset();
+                rct_store_small(false);
                 gScenarioSavePath = path;
 """, 1),
         ('#include "Context.h"\n', '#include "Context.h"\n\n#include "core/rct_port.h"\n#include "drawing/rct_store.h"\n', 1),
@@ -1331,7 +1345,10 @@ namespace
             {
                 if (element.offset != nullptr)
                 {
-                    element.offset = rct_store_put(element.offset, g1_calculate_data_size(&element));
+                    // ImageTable::Read() has put them in the store already when the file was one block.
+                    element.offset = rct_store_is_handle(element.offset)
+                        ? rct_store_retain(element.offset)
+                        : rct_store_put(element.offset, g1_calculate_data_size(&element));
                 }
             }
             rct_store_list_add(name.c_str(), listed.data(), static_cast<uint32_t>(listed.size()));
@@ -1347,6 +1364,557 @@ namespace
     ],
 }
 
+
+# --- An object's sprite table is not kept twice ---
+# Every object holds a g1 element (16 bytes) for each of its sprites, and
+# Load() copies them all to the engine's list. From then on the object's own
+# copy is only needed again when the object is unloaded. Lend() gives the
+# table's memory back after the copy and TakeBack() reads it from the
+# engine's list before the sprites are freed: 16 bytes a sprite and the
+# vector's unused half, 1.6 to 3 MB in a park with 100,000 sprites.
+_LEND = {
+    "BannerObject": "_legacyType.image", "FootpathSurfaceObject": "PreviewImageId",
+    "FootpathObject": "_legacyType.image", "StationObject": "BaseImageId",
+    "SmallSceneryObject": "_legacyType.image", "WaterObject": "_legacyType.image_id",
+    "EntranceObject": "_legacyType.image_id", "LargeSceneryObject": "_baseImageId",
+    "SceneryGroupObject": "_legacyType.image", "TerrainSurfaceObject": "IconImageId",
+    "FootpathRailingsObject": "PreviewImageId", "FootpathItemObject": "_legacyType.image",
+    "RideObject": "_legacyType.images_offset", "TerrainEdgeObject": "IconImageId",
+    "WallObject": "_legacyType.image",
+}
+for _name, _field in _LEND.items():
+    PATCHES.setdefault(f"src/openrct2/object/{_name}.cpp", []).extend([
+        ("gfx_object_allocate_images(GetImageTable().GetImages(), GetImageTable().GetCount())",
+         "GetImageTable().Lend()", 1),
+        (f"gfx_object_free_images({_field}, GetImageTable().GetCount());",
+         f"GetImageTable().TakeBack({_field});", 1),
+    ])
+PATCHES.setdefault("src/openrct2/object/ImageTable.h", []).extend([
+    ("""    std::vector<rct_g1_element> _entries;
+""", """    std::vector<rct_g1_element> _entries;
+    // While the sprites are in the list of the engine (Lend): where, and how many.
+    uint32_t _lentBase = 0;
+    uint32_t _lentCount = 0;
+""", 1),
+    ("""        return static_cast<uint32_t>(_entries.size());""",
+     """        return _lentCount != 0 ? _lentCount : static_cast<uint32_t>(_entries.size());""", 1),
+    ("""    const rct_g1_element* GetImages() const
+""", """    uint32_t Lend();
+    void TakeBack(uint32_t baseImageId);
+    const rct_g1_element* GetImages() const
+""", 1),
+])
+PATCHES.setdefault("src/openrct2/object/ImageTable.cpp", []).extend([
+    ('#include "../core/IStream.hpp"', '#include "../core/IStream.hpp"\n#include "../core/MemoryStream.h"', 1),
+    # An object file is in memory as one block when its sprites are read.
+    # They go from that block to the store; upstream copies them to a second
+    # block of the same size first (5.8 MB twice for the largest object).
+    ("""        auto dataSize = static_cast<size_t>(imageDataSize);
+""", """        if (auto* memory = dynamic_cast<OpenRCT2::MemoryStream*>(stream); memory != nullptr)
+        {
+            const uint64_t start = memory->GetPosition();
+            const uint64_t pixelsAt = start + headerTableSize;
+            const uint8_t* pixels = static_cast<const uint8_t*>(memory->GetData()) + pixelsAt;
+            std::vector<rct_g1_element> elements;
+            elements.reserve(numImages);
+            bool whole = remainingBytes >= imageDataSize;
+            for (uint32_t i = 0; i < numImages && whole; i++)
+            {
+                rct_g1_element element{};
+                const uint32_t at = stream->ReadValue<uint32_t>();
+                element.offset = const_cast<uint8_t*>(pixels + at);
+                element.width = stream->ReadValue<int16_t>();
+                element.height = stream->ReadValue<int16_t>();
+                element.x_offset = stream->ReadValue<int16_t>();
+                element.y_offset = stream->ReadValue<int16_t>();
+                element.flags = stream->ReadValue<uint16_t>();
+                element.zoomed_offset = stream->ReadValue<uint16_t>();
+                // The line table of a compressed sprite must be inside the block before it is read.
+                const uint64_t least = (element.flags & G1_FLAG_RLE_COMPRESSION) && element.height > 0
+                    ? static_cast<uint64_t>(element.height) * 2
+                    : 0;
+                whole = at <= imageDataSize && at + least <= imageDataSize
+                    && at + g1_calculate_data_size(&element) <= imageDataSize;
+                elements.push_back(element);
+            }
+            if (whole)
+            {
+                for (auto& element : elements)
+                {
+                    element.offset = rct_store_put(element.offset, g1_calculate_data_size(&element));
+                }
+                stream->SetPosition(pixelsAt + imageDataSize);
+                _entries.insert(_entries.end(), elements.begin(), elements.end());
+                return;
+            }
+            // A file that is shorter than it says: as upstream reads it.
+            stream->SetPosition(start);
+        }
+
+        auto dataSize = static_cast<size_t>(imageDataSize);
+""", 1),
+    ("""ImageTable::~ImageTable()
+{
+""", """const rct_g1_element* rct_image_list_raw(uint32_t imageId);
+
+// From how many bytes of pixels a table that comes from a file is read through a window.
+static size_t RctWindowFrom()
+{
+#ifndef RCT_TANMATSU
+    if (const char* from = getenv("RCT_OBJECT_FILE_FROM"))
+    {
+        return static_cast<size_t>(atol(from));
+    }
+#endif
+    return 256 * 1024;
+}
+
+uint32_t ImageTable::Lend()
+{
+    const uint32_t count = GetCount();
+    const uint32_t base = gfx_object_allocate_images(_entries.data(), count);
+    // Only a table whose pixels are in the store: its elements are whole in the list.
+    if (_data == nullptr && _lentCount == 0 && count != 0 && base != 0 && base != UINT32_MAX
+        && rct_image_list_raw(base + count - 1) != nullptr)
+    {
+        _lentBase = base;
+        _lentCount = count;
+        std::vector<rct_g1_element>().swap(_entries);
+    }
+    return base;
+}
+
+void ImageTable::TakeBack(uint32_t baseImageId)
+{
+    if (_lentCount != 0)
+    {
+        const uint32_t count = _lentCount;
+        _entries.resize(count);
+        for (uint32_t i = 0; i < count; i++)
+        {
+            _entries[i] = *rct_image_list_raw(_lentBase + i);
+        }
+        _lentBase = 0;
+        _lentCount = 0;
+    }
+    gfx_object_free_images(baseImageId, GetCount());
+}
+
+ImageTable::~ImageTable()
+{
+    if (_lentCount != 0)
+    {
+        // Destroyed without Unload(): the store's handles are in the engine's list.
+        for (uint32_t i = 0; i < _lentCount; i++)
+        {
+            rct_store_release(rct_image_list_raw(_lentBase + i)->offset);
+        }
+        return;
+    }
+""", 1),
+])
+
+
+# --- A large object file is decoded from the card in pieces ---
+# ReadChunk() reads the whole encoded chunk into one block and decodes it into
+# a second one: 5.8 MB and 5.6 MB at the same time for the largest object
+# (ARRX), and "Allocation of 5774360 bytes failed" on the badge. An RLE chunk
+# of 256 KB and more is read 64 KB at a time, twice: once for its decoded
+# size, once into a block of exactly that size.
+PATCHES.setdefault("src/openrct2/rct12/SawyerChunkReader.cpp", []).extend([
+    ("""std::shared_ptr<SawyerChunk> SawyerChunkReader::ReadChunk()
+{
+""", """namespace
+{
+    size_t RlePiecesFrom()
+    {
+#ifndef RCT_TANMATSU
+        if (const char* from = getenv("RCT_RLE_PIECES_FROM"))
+        {
+            return static_cast<size_t>(atol(from));
+        }
+#endif
+        return 256 * 1024;
+    }
+
+    // One pass over an RLE chunk in the stream. Without a destination: only its decoded size.
+    size_t RlePass(OpenRCT2::IStream* stream, size_t srcLength, uint8_t* dst, size_t dstCapacity, FILE* file = nullptr)
+    {
+        auto toFile = [file](const uint8_t* bytes, size_t n) {
+            if (file != nullptr && fwrite(bytes, 1, n, file) != n)
+            {
+                throw std::runtime_error("Unable to write the temporary file of a large object.");
+            }
+        };
+        constexpr size_t kPiece = 64 * 1024;
+        auto piece = std::make_unique<uint8_t[]>(kPiece);
+        size_t left = srcLength, at = 0, have = 0, out = 0;
+        auto more = [&]() {
+            if (at < have)
+            {
+                return true;
+            }
+            if (left == 0)
+            {
+                return false;
+            }
+            have = std::min(left, kPiece);
+            if (stream->TryRead(piece.get(), have) != have)
+            {
+                throw SawyerChunkException(EXCEPTION_MSG_CORRUPT_CHUNK_SIZE);
+            }
+            left -= have;
+            at = 0;
+            return true;
+        };
+        while (more())
+        {
+            const uint8_t code = piece[at++];
+            if (code & 128)
+            {
+                if (!more())
+                {
+                    throw SawyerChunkException(EXCEPTION_MSG_CORRUPT_RLE);
+                }
+                const uint8_t value = piece[at++];
+                const size_t count = 257 - code;
+                if (dst != nullptr)
+                {
+                    if (out + count > dstCapacity)
+                    {
+                        throw SawyerChunkException(EXCEPTION_MSG_DESTINATION_TOO_SMALL);
+                    }
+                    std::fill_n(dst + out, count, value);
+                }
+                if (file != nullptr)
+                {
+                    uint8_t run[130];
+                    std::fill_n(run, count, value);
+                    toFile(run, count);
+                }
+                out += count;
+            }
+            else
+            {
+                size_t count = static_cast<size_t>(code) + 1;
+                if (dst != nullptr && out + count > dstCapacity)
+                {
+                    throw SawyerChunkException(EXCEPTION_MSG_DESTINATION_TOO_SMALL);
+                }
+                while (count != 0)
+                {
+                    if (!more())
+                    {
+                        throw SawyerChunkException(EXCEPTION_MSG_CORRUPT_RLE);
+                    }
+                    const size_t n = std::min(count, have - at);
+                    if (dst != nullptr)
+                    {
+                        std::memcpy(dst + out, piece.get() + at, n);
+                    }
+                    toFile(piece.get() + at, n);
+                    at += n;
+                    out += n;
+                    count -= n;
+                }
+            }
+        }
+        return out;
+    }
+
+    uint8_t* DecodeRleInPieces(OpenRCT2::IStream* stream, size_t srcLength, size_t& length)
+    {
+        const uint64_t start = stream->GetPosition();
+        const size_t size = RlePass(stream, srcLength, nullptr, 0);
+        stream->SetPosition(start);
+        if (size == 0)
+        {
+            throw SawyerChunkException(EXCEPTION_MSG_ZERO_SIZED_CHUNK);
+        }
+        if (size > MAX_UNCOMPRESSED_CHUNK_SIZE)
+        {
+            throw SawyerChunkException(EXCEPTION_MSG_DESTINATION_TOO_SMALL);
+        }
+        auto buffer = static_cast<uint8_t*>(std::malloc(size + 16));
+        if (buffer == nullptr)
+        {
+            throw std::runtime_error("Unable to allocate large temporary buffer.");
+        }
+        try
+        {
+            length = RlePass(stream, srcLength, buffer, size);
+        }
+        catch (const std::exception&)
+        {
+            std::free(buffer);
+            throw;
+        }
+        return buffer;
+    }
+} // namespace
+
+size_t SawyerChunkReader::ReadChunkToFile(const char* path, size_t from)
+{
+    const uint64_t originalPosition = _stream->GetPosition();
+    FILE* file = nullptr;
+    try
+    {
+        auto header = _stream->ReadValue<sawyercoding_chunk_header>();
+        if (header.encoding == CHUNK_ENCODING_RLE && header.length >= from / 2 && header.length < MAX_UNCOMPRESSED_CHUNK_SIZE)
+        {
+            const uint64_t start = _stream->GetPosition();
+            const size_t size = RlePass(_stream, header.length, nullptr, 0);
+            _stream->SetPosition(start);
+            if (size >= from && size <= MAX_UNCOMPRESSED_CHUNK_SIZE && (file = fopen(path, "wb")) != nullptr)
+            {
+                setvbuf(file, nullptr, _IOFBF, 32 * 1024);
+                RlePass(_stream, header.length, nullptr, 0, file);
+                const bool written = fclose(file) == 0;
+                file = nullptr;
+                if (written)
+                {
+                    return size;
+                }
+                remove(path);
+            }
+        }
+    }
+    catch (const std::exception&)
+    {
+        if (file != nullptr)
+        {
+            fclose(file);
+            remove(path);
+        }
+    }
+    _stream->SetPosition(originalPosition);
+    return 0;
+}
+
+std::shared_ptr<SawyerChunk> SawyerChunkReader::ReadChunk()
+{
+""", 1),
+    ("""                auto compressedData = std::make_unique<uint8_t[]>(header.length);
+                if (_stream->TryRead(compressedData.get(), header.length) != header.length)
+                {
+                    throw SawyerChunkException(EXCEPTION_MSG_CORRUPT_CHUNK_SIZE);
+                }
+
+                size_t uncompressedLength = 0;
+                auto buffer = DecodeGrowing(""", """                if (header.encoding == CHUNK_ENCODING_RLE && header.length >= RlePiecesFrom())
+                {
+                    size_t pieceLength = 0;
+                    auto pieceBuffer = DecodeRleInPieces(_stream, header.length, pieceLength);
+                    return std::make_shared<SawyerChunk>(SAWYER_ENCODING::RLE, pieceBuffer, pieceLength);
+                }
+                auto compressedData = std::make_unique<uint8_t[]>(header.length);
+                if (_stream->TryRead(compressedData.get(), header.length) != header.length)
+                {
+                    throw SawyerChunkException(EXCEPTION_MSG_CORRUPT_CHUNK_SIZE);
+                }
+
+                size_t uncompressedLength = 0;
+                auto buffer = DecodeGrowing(""", 1),
+])
+
+# --- An object is loaded as soon as it is made ---
+# Upstream makes all objects of a park and then loads them. Until its Load()
+# an object holds its own sprite table (Lend(), above), so at the end of the
+# first loop all tables were in memory at once: 2 to 3 MB for a large park.
+# With one thread the order of the Load() calls is the same.
+PATCHES.setdefault("src/openrct2/object/ObjectManager.cpp", []).extend([
+    ("""                        _objectRepository.RegisterLoadedObject(requiredObject, std::move(newObject));
+                    }
+                }
+                else
+                {
+                    object = loadedObject;
+                }
+""", """                        _objectRepository.RegisterLoadedObject(requiredObject, std::move(newObject));
+                        try
+                        {
+                            object->Load();
+                        }
+                        catch (const std::bad_alloc&)
+                        {
+                            badObjects.push_back(ObjectEntryDescriptor(requiredObject->ObjectEntry));
+                        }
+                    }
+                }
+                else
+                {
+                    object = loadedObject;
+                }
+""", 1),
+    ("""        // Load objects
+        for (auto* obj : newLoadedObjects)
+        {
+            obj->Load();
+        }
+
+        if (!badObjects.empty())
+""", """        if (!badObjects.empty())
+""", 1),
+])
+
+# --- A large object is decoded to a file and its sprites are read in pieces ---
+# The largest object (ARRX) is 5.6 MB decoded, in one block; 35 of the 139
+# parks of RollerCoaster Tycoon Classic have it. A chunk of 1 MB and more goes
+# to a file beside the sprite pack, and ImageTable::Read() takes each sprite
+# from there through a window of 256 KB. The same sprites reach the store in
+# the same order, so the pack is the same to the byte.
+PATCHES.setdefault("src/openrct2/rct12/SawyerChunkReader.h", []).extend([
+    ("""    [[nodiscard]] std::shared_ptr<SawyerChunk> ReadChunkTrack();
+""", """    [[nodiscard]] std::shared_ptr<SawyerChunk> ReadChunkTrack();
+
+    /**
+     * Decodes the next chunk to a file when it is an RLE chunk of `from` bytes
+     * and more (decoded). Returns its decoded length, or 0 with the stream
+     * where it was: then ReadChunk() reads it.
+     */
+    size_t ReadChunkToFile(const char* path, size_t from);
+""", 1),
+])
+PATCHES.setdefault("src/openrct2/object/ObjectFactory.cpp", []).extend([
+    ('#include "../core/rct_port.h"\n', '#include "../core/rct_port.h"\n#include "../drawing/rct_store.h"\n', 1),
+    ("""                auto chunk = chunkReader.ReadChunk();
+                log_verbose("  size: %zu", chunk->GetLength());
+
+                auto chunkStream = OpenRCT2::MemoryStream(chunk->GetData(), chunk->GetLength());
+                auto readContext = ReadObjectContext(objectRepository, objectName, !gOpenRCT2NoGraphics, nullptr);
+                ReadObjectLegacy(*result, &readContext, &chunkStream);
+""", """                size_t largeFrom = 1024 * 1024;
+#ifndef RCT_TANMATSU
+                if (const char* from = getenv("RCT_OBJECT_FILE_FROM"))
+                {
+                    largeFrom = static_cast<size_t>(atol(from));
+                }
+#endif
+                auto readContext = ReadObjectContext(objectRepository, objectName, !gOpenRCT2NoGraphics, nullptr);
+                const char* largePath = gOpenRCT2NoGraphics || gRctIndexing ? nullptr : rct_store_temp_path();
+                if (largePath != nullptr && chunkReader.ReadChunkToFile(largePath, largeFrom) != 0)
+                {
+                    struct Remove
+                    {
+                        const char* path;
+                        ~Remove()
+                        {
+                            remove(path);
+                        }
+                    } removeIt{ largePath };
+                    auto chunkStream = OpenRCT2::FileStream(largePath, OpenRCT2::FILE_MODE_OPEN);
+                    ReadObjectLegacy(*result, &readContext, &chunkStream);
+                }
+                else
+                {
+                    auto chunk = chunkReader.ReadChunk();
+                    log_verbose("  size: %zu", chunk->GetLength());
+
+                    auto chunkStream = OpenRCT2::MemoryStream(chunk->GetData(), chunk->GetLength());
+                    ReadObjectLegacy(*result, &readContext, &chunkStream);
+                }
+""", 1),
+])
+PATCHES.setdefault("src/openrct2/object/ImageTable.cpp", []).extend([
+    ("""            // A file that is shorter than it says: as upstream reads it.
+            stream->SetPosition(start);
+        }
+""", """            // A file that is shorter than it says: as upstream reads it.
+            stream->SetPosition(start);
+        }
+        else if (remainingBytes >= imageDataSize && imageDataSize >= RctWindowFrom())
+        {
+            // A large object from its decoded file (ObjectFactory): no block for all its pixels.
+            std::vector<rct_g1_element> elements(numImages);
+            std::vector<uint32_t> at(numImages);
+            for (uint32_t i = 0; i < numImages; i++)
+            {
+                at[i] = stream->ReadValue<uint32_t>();
+                elements[i].width = stream->ReadValue<int16_t>();
+                elements[i].height = stream->ReadValue<int16_t>();
+                elements[i].x_offset = stream->ReadValue<int16_t>();
+                elements[i].y_offset = stream->ReadValue<int16_t>();
+                elements[i].flags = stream->ReadValue<uint16_t>();
+                elements[i].zoomed_offset = stream->ReadValue<uint16_t>();
+            }
+            const uint64_t pixelsAt = stream->GetPosition();
+            // A compressed sprite: a table of lines with 16-bit places, then the last line.
+            constexpr size_t kMost = 160 * 1024;
+            std::vector<uint8_t> window(256 * 1024);
+            uint64_t windowAt = 0;
+            size_t windowHas = 0;
+            for (uint32_t i = 0; i < numImages; i++)
+            {
+                auto& element = elements[i];
+                if (at[i] > imageDataSize)
+                {
+                    throw std::runtime_error("A sprite outside the image table.");
+                }
+                const size_t left = imageDataSize - at[i];
+                size_t need = std::min(left, kMost);
+                if (!(element.flags & G1_FLAG_RLE_COMPRESSION))
+                {
+                    element.offset = window.data();
+                    need = g1_calculate_data_size(&element);
+                    if (need > left)
+                    {
+                        throw std::runtime_error("A sprite outside the image table.");
+                    }
+                    if (need > window.size())
+                    {
+                        window.resize(need);
+                        windowHas = 0;
+                    }
+                }
+                if (windowHas == 0 || at[i] < windowAt || at[i] + need > windowAt + windowHas)
+                {
+                    stream->SetPosition(pixelsAt + at[i]);
+                    windowAt = at[i];
+                    windowHas = static_cast<size_t>(stream->TryRead(window.data(), std::min(left, window.size())));
+                    if (windowHas < need)
+                    {
+                        throw std::runtime_error("The image table is shorter than it says.");
+                    }
+                }
+                element.offset = window.data() + (at[i] - windowAt);
+                const size_t length = g1_calculate_data_size(&element);
+                if (length > need)
+                {
+                    throw std::runtime_error("A sprite larger than the window.");
+                }
+                element.offset = rct_store_put(element.offset, length);
+            }
+            stream->SetPosition(pixelsAt + imageDataSize);
+            _entries.insert(_entries.end(), elements.begin(), elements.end());
+            return;
+        }
+""", 1),
+])
+
+# --- PC test: a park loaded after another one in the same run ---
+# tools/host/second-park-test.sh: the first park's objects are unloaded
+# (ImageTable::TakeBack) before the second one loads, as on the badge, where
+# the title screen's park comes first.
+PATCHES.setdefault("src/openrct2/interface/Screenshot.cpp", []).extend([
+    ("""        if (!context->LoadParkFromFile(inputPath))
+        {
+            throw std::runtime_error("Failed to load park.");
+        }
+""", """#ifndef RCT_TANMATSU
+        if (const char* first = getenv("RCT_LOAD_FIRST"))
+        {
+            if (!context->LoadParkFromFile(first))
+            {
+                throw std::runtime_error("Failed to load the first park.");
+            }
+        }
+#endif
+        if (!context->LoadParkFromFile(inputPath))
+        {
+            throw std::runtime_error("Failed to load park.");
+        }
+""", 1),
+])
 
 def read(path):
     with open(path, "rb") as f:
