@@ -19,10 +19,12 @@
 #include "bsp/storage.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "esp_rom_sys.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "hal/wdt_hal.h"
 #include "nvs_flash.h"
 #include "rct_tanmatsu.h"
 #include "tpk_crashlog.h"
@@ -86,7 +88,27 @@ static esp_err_t mount_sd_card(void) {
     return err;
 }
 
+// The bootloader starts the RTC watchdog with 9 s, and ESP-IDF switches it off
+// before app_main(). In one build of another port (SuperTux, 867a5cc) that had
+// no effect: the enable bit stayed on and the badge started again every 11 s,
+// "reset reason 7", with no panic text. So look at the bit, and repeat.
+// Returns how often it took; 0 is the normal case.
+static int stop_boot_watchdog(void) {
+    wdt_hal_context_t rtc   = RWDT_HAL_CONTEXT_DEFAULT();
+    int               tries = 0;
+    while (wdt_hal_is_enabled(&rtc) && tries < 1000) {
+        wdt_hal_write_protect_disable(&rtc);
+        wdt_hal_disable(&rtc);
+        esp_rom_delay_us(20);
+        wdt_hal_write_protect_enable(&rtc);
+        esp_rom_delay_us(20);
+        tries++;
+    }
+    return tries;
+}
+
 void app_main(void) {
+    const int watchdog = stop_boot_watchdog();
 #ifndef RCT_RELEASE
     rct_autotest_guard();
 #endif
@@ -136,6 +158,7 @@ void app_main(void) {
     char                  elf[17];
     esp_app_get_elf_sha256(elf, sizeof(elf));
     ESP_LOGI(TAG, "rct for Tanmatsu %s, ELF %s", app->version, elf);
+    ESP_LOGI(TAG, "The boot watchdog: off after %d tries", watchdog);
 
     // A crash early in start-up must not take its own report with it.
     tpk_crashlog_report();

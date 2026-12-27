@@ -752,6 +752,30 @@ makes both, CI attaches both); Viznut's name in `rct_font.h` and LICENSE.
 the lists and a sprite cache of 43.9 MB, `last.txt` = Dynamite Dunes, volume 0, `data.txt` empty, no
 test script armed. The old folder and files as `*.was1`, for the coordinator to delete.
 
+## Part 1 of the evening round (2026-12-27, 19:12 to 19:18, on the badge)
+
+Debug pair of `abdd28c`, RollerCoaster Tycoon 2's folder (`data.txt` = `rct2`), Crazy Castle, volume 60.
+Log: `host/badge/r/d-log.txt`.
+
+- **Crazy Castle did not load: memory, not the stall.** At 73 s "Allocation of 1638400 bytes failed ...
+  PSRAM 1885868 free (block 1310720)", then "Not enough memory for this park", the title screen (37.7
+  pictures a second), the script's exit, "The engine ended with 0". No restart at 11 s.
+- The sprite cache of the run that the stall detector had ended was kept (36.5 MB; this run wrote
+  114 KB), so the load was short and the fix for the stall got no test.
+- The request: `_imageListElements` in `Drawing.Sprite.cpp`, the engine's list of the sprites of all
+  loaded objects, one vector of 16 bytes a sprite. Found on the PC with gdb (a breakpoint on `malloc`
+  for 700 KB and more: the same vector asks for 65,536 x 24 bytes there). Crazy Castle has 102,392
+  such sprites; the vector grew by 8,192 and its last step wanted 1.6 MB in one block beside the 1.5 MB
+  that it held. Fix (**not yet on the badge**): pieces of 8,192 that never move, so a step asks for
+  128 KB and nothing is copied. PC: 9 pictures equal, four parks drawn.
+- **The README's list of files, checked** (`tools/host/readme-files-test.sh`): the PC build draws two
+  parks of each edition from a folder with only `Data/g1.dat`, `ObjData` and `Scenarios`, and a new
+  user folder. Until now the PC's test folder linked all of `Assets` three times, which would hide a
+  forgotten file. The check found wrong counts in the README (2,207 `.pob` files, not 1,911; 139 parks)
+  and that `Tracks` (205 ride designs, on the owner's card) was not named: it is optional.
+- `stop_boot_watchdog()` from SuperTux (867a5cc) is in `main/main.c`; the log line "The boot watchdog:
+  off after N tries" says what it found.
+
 ## State on 2026-12-26, 16:20
 
 - On the badge since 17:33: the debug build with the music fix (app crc32 0xa1aace86) and its `rct.plg`
@@ -1167,6 +1191,16 @@ test script armed. The old folder and files as `*.was1`, for the coordinator to 
   build folder here for 5 minutes, on two cores, until one was stopped with SIGINT (ninja then removes
   the output it was writing). Source: this session, 2026-12-27. Badge: no. Belongs: port-game, the
   rules for a shared machine.
+- A vector that grows in one block needs its old and its new size at once, and the new size in one
+  piece: with 1.9 MB free in pieces a request for 1.6 MB failed. For a table that only grows and is
+  read by index, use pieces of a fixed size that never move. Find such a request on the PC: gdb,
+  `break malloc if $rdi >= 700000`, `bt`; sizes differ by the pointer width, the call site does not.
+  Source: NOTES.md "Part 1 of the evening round"; `patch_engine.py` (`ImageListElements`). Badge: yes
+  for the fault, no for the fix. Belongs: port-game, memory on the badge.
+- The PC test folder must hold exactly what the README tells a player to copy, made by a script from
+  the README's list, with a new user folder. A folder with the whole game hides a forgotten file (it
+  stopped Grim Fandango on the owner's card), and the same check finds wrong counts. Source:
+  `tools/host/readme-files-test.sh`. Badge: no. Belongs: port-game, before a release.
 - The app must not rename or delete an asset that the app repository installed: keep the archive and
   decide by a version file in the unpacked folder. Source: `rct_app.c`. Badge: no (not checked what the
   launcher does with a renamed asset). Belongs: tanmatsu, app repository.

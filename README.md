@@ -45,6 +45,7 @@ on the SD card; you copy nothing else:
 /sd/rct/Data/css*.dat, *.ogg     the game's sound: optional, the game is silent without it
 /sd/rct/ObjData/                 the game's objects (*.DAT, or *.pob of RollerCoaster Tycoon Classic)
 /sd/rct/Scenarios/               the parks (*.SC6, or *.sea of RollerCoaster Tycoon Classic)
+/sd/rct/Tracks/                  optional: the ready-made ride designs (*.TD6)
 /sd/rct/openrct2/                made by the app: OpenRCT2's own data (g2.dat, language/, object/)
 /sd/rct/start.txt                optional: the park to open when no park was open before, one path
 /sd/rct/data.txt                 optional: the name of a folder in /sd/rct with a second edition's files
@@ -62,11 +63,16 @@ on the SD card; you copy nothing else:
   and shows the title screen.
 - **RollerCoaster Tycoon Classic** ([GOG](https://www.gog.com/game/rollercoaster_tycoon_classic) or
   Steam) keeps everything in one folder `Assets` in the game's folder (a GOG installer for Windows
-  unpacks on any system with `innoextract`): copy `g1.dat` to `Data`, the 1,911 `.pob` files to
-  `ObjData` (162 MB) and the 138 `.sea` files to `Scenarios` (81 MB). Use a card reader: 357 MB takes
-  over an hour over USB. For sound, copy the
+  unpacks on any system with `innoextract`): copy `g1.dat` to `Data`, the 2,207 `.pob` files to
+  `ObjData` (183 MB) and the 139 `.sea` files to `Scenarios` (81 MB). Use a card reader: 330 MB with
+  the sound takes over an hour over USB. For sound, copy the
   110 `.ogg` files to `Data` (50 MB; the 66 that are not named `css…` are the effects, 1 MB). This is
   the edition that was tested.
+- **The ready-made ride designs are optional.** They are the 205 `.TD6` files (1 MB) in the folder
+  `Tracks` of RollerCoaster Tycoon 2, or in `Assets` of RollerCoaster Tycoon Classic: copy them to
+  `/sd/rct/Tracks`. Without them a park starts and plays, and you build each ride yourself.
+- This list is checked: on a PC the engine starts and draws a park of each edition from a folder that
+  holds only `Data/g1.dat`, `ObjData` and `Scenarios` (`tools/host/readme-files-test.sh`).
 - **OpenRCT2's own data comes with the app.** The engine needs the folder `data` of OpenRCT2 0.3.5.1
   too: its sprites (`g2.dat`), its texts and 2,144 descriptions of the game's objects. They come as one
   file, `rct-openrct2.tgz` (3.5 MB), which the app repository installs with the app; the app unpacks it

@@ -24,14 +24,41 @@ PATCHES = {
     # --- Sprite pixels stay on the card (port/overlay/.../rct_store.h) ---
     "src/openrct2/drawing/Drawing.Sprite.cpp": [
         ('#include <vector>\n', '#include <vector>\n#include "rct_store.h"\n', 1),
-        # The list of the objects' sprites grows by 8192, not to twice its size.
+        # The list of the objects' sprites is a list of pieces of 8192 (128 KB),
+        # not one block that moves when it grows. Crazy Castle has 102,392 of
+        # them: as one vector the last step asked for 1.6 MB in one block beside
+        # the 1.5 MB that it had, and the badge had 1.9 MB free in pieces.
+        ("static std::vector<rct_g1_element> _imageListElements;",
+         """namespace
+{
+    // What the engine uses of a vector, over pieces that never move.
+    class ImageListElements
+    {
+    public:
+        static constexpr size_t kPiece = 8192;
+        size_t size() const
+        {
+            return _pieces.size() * kPiece;
+        }
+        void resize(size_t count)
+        {
+            while (size() < count)
+            {
+                _pieces.push_back(std::make_unique<rct_g1_element[]>(kPiece));
+            }
+        }
+        rct_g1_element& operator[](size_t index)
+        {
+            return _pieces[index / kPiece][index % kPiece];
+        }
+
+    private:
+        std::vector<std::unique_ptr<rct_g1_element[]>> _pieces;
+    };
+} // namespace
+static ImageListElements _imageListElements;""", 1),
         ("_imageListElements.resize(std::max<size_t>(256, _imageListElements.size() * 2));",
-         """#ifdef RCT_TANMATSU
-                    _imageListElements.reserve(_imageListElements.size() + 8192);
-                    _imageListElements.resize(_imageListElements.size() + 8192);
-#else
-                    _imageListElements.resize(std::max<size_t>(256, _imageListElements.size() * 2));
-#endif""", 1),
+         "_imageListElements.resize(_imageListElements.size() + ImageListElements::kPiece);", 1),
         # g1.dat: keep the index, leave the 16.5 MB of pixels in the file
         ("""        _g1.data = fs.ReadArray<uint8_t>(_g1.header.total_size);
 
