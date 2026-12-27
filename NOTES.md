@@ -884,6 +884,33 @@ plugin's fixed tables.
 large enough after a load (the park's 4.6 MB are one block); whether `TakeBack()` holds when the
 title screen's park is left with little memory free (it allocates a table again for a moment).
 
+## The memory work on the badge (2026-12-27, about 21:05 to 21:18)
+
+Debug pair of `7085b5e`, sound on, the owner near the badge. From the console; the script's shots are
+on the card (`g-eg.ppm`, `g-crc.ppm`, `g-cc.ppm`).
+
+| park | on the panel | load | free PSRAM then | lowest | largest block | scroll, pictures a second |
+|---|---|---|---|---|---|---|
+| Evergreen Gardens (Classic) | yes | 48.8 s; 35.8 s the second time | 7.09 MB | 4.72 MB | 5.24 MB | 9.3, 12.1 |
+| Crazy Craters (Classic), by a load from the park | yes | 138.6 s (1.4 MB of sprites were new) | 3.86 MB | 1.65 MB | 2.56 MB | 10.3, 11.1 |
+| Crazy Castle (RollerCoaster Tycoon 2's folder) | yes | 45.1 s | 6.59 MB | 4.78 MB | 4.98 MB | 10.2, 10.3 |
+| Forest Frontiers (Classic) | yes | 32.5 s | 7.72 MB | 5.88 MB | 6.68 MB | 9.1, 11.4 |
+
+- All three parks that failed this afternoon are on the panel. Crazy Castle is the first park of
+  RollerCoaster Tycoon 2's own files that the badge has shown. Before: Evergreen Gardens and Crazy
+  Castle ended with 1.3 MB and less free; now their lowest is 4.7 MB.
+- The model said "unknown" for Crazy Craters (21.30); it fits with 1.65 MB at the lowest. So the "fits"
+  limit can go up to at least that: 28 of the 35 "unknown" Classic parks are under it.
+- A still view of Evergreen Gardens: 39.9 pictures a second, 40 updates, engine draw 6.1 ms.
+- **Open: the scroll is slow in every park, Forest Frontiers too** (9.1 and 11.4; engine draw 97 and 75
+  ms a picture). Logs of 2026-12-25 and 26 have 28 to 33 a second for the same script line
+  (`engine scroll 24 0 60`, engine draw 12 to 19 ms). The store's cache was not the cause in Crazy
+  Castle (745 misses in 884,000). Not known: which commit since `4d501f7`, or the card's settings
+  since the fresh-card test (a new user folder; the see-through toolbars cost this much before). The
+  PC count of a whole picture is the same as before. Next: the same script with the pair of
+  `4d501f7` and with this one.
+- Left for the owner: Evergreen Gardens open, no script, no time limit.
+
 ## State on 2026-12-26, 16:20
 
 - On the badge since 17:33: the debug build with the music fix (app crc32 0xa1aace86) and its `rct.plg`
