@@ -50,6 +50,7 @@ using namespace OpenRCT2::Ui;
 // a scroll. seethrough.txt on the card, beginning with "y", gives
 // upstream's look back.
 bool gRctOpaqueToolbars = true;
+extern bool gRctMoveUnderWindows; // interface/Viewport.cpp (patch_engine.py)
 
 namespace
 {
@@ -203,6 +204,8 @@ namespace
 //   scroll <dx> <dy> <frames>   the main view moves by dx,dy pixels a picture for so many pictures; the
 //                    time of a picture goes to the log at the end
 //   view <x> <y>     the main view to a place (its top left corner; "status" names the place)
+//   windows under|around   a scroll with a window open: the port's way or upstream's
+//   redraw           the whole screen is drawn again
 //   threads 1|2      the painter's threads (core/rct_pair.h)
 //   convert 1|2      the cores that turn a picture into the panel's colours
 //   margin full|park the painter looks 2,128 pixels below a rectangle as upstream does, or only at the tiles
@@ -239,7 +242,7 @@ namespace
         }
         const RctPortCounts now = gRctPortCounts;
         const unsigned frames = now.frames - scrollRun.start.frames;
-        char text[300];
+        char text[400];
         snprintf(
             text, sizeof(text),
             "script: scroll %d,%d: %u pictures in %d ms (%.1f a second); a picture: engine draw %.1f ms, all %.1f ms; %u game "
@@ -300,6 +303,21 @@ extern "C" void rct_engine_commands(void)
         rct_host_log(said);
         return;
     }
+    // "windows under|around": a scroll moves the picture under a plain
+    // window (patch_engine.py, Viewport.cpp), or cuts the view around it
+    // as upstream does.
+    if (strcmp(line, "windows under") == 0 || strcmp(line, "windows around") == 0)
+    {
+        gRctMoveUnderWindows = strcmp(line + 8, "under") == 0;
+        gfx_invalidate_screen();
+        rct_host_log(gRctMoveUnderWindows ? "script: windows under" : "script: windows around");
+        return;
+    }
+    if (strcmp(line, "redraw") == 0)
+    {
+        gfx_invalidate_screen();
+        return;
+    }
     if (strncmp(line, "toolbars ", 9) == 0)
     {
         gRctOpaqueToolbars = strcmp(line + 9, "see") != 0;
@@ -344,12 +362,13 @@ extern "C" void rct_engine_commands(void)
     int cls = 0, widx = 0;
     if (strcmp(line, "windows") == 0)
     {
-        std::string all = "script: windows (class@x,y+w,h):";
+        std::string all = "script: windows (class@x,y+w,h/flags):";
         for (const auto& w : g_window_list)
         {
             snprintf(
-                text, sizeof(text), " %d@%d,%d+%d,%d", static_cast<int>(w->classification), static_cast<int>(w->windowPos.x),
-                static_cast<int>(w->windowPos.y), static_cast<int>(w->width), static_cast<int>(w->height));
+                text, sizeof(text), " %d@%d,%d+%d,%d/%x", static_cast<int>(w->classification), static_cast<int>(w->windowPos.x),
+                static_cast<int>(w->windowPos.y), static_cast<int>(w->width), static_cast<int>(w->height),
+                static_cast<unsigned>(w->flags));
             all += text;
         }
         rct_host_log(all.c_str());

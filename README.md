@@ -13,12 +13,13 @@ RollerCoaster Tycoon Classic:
   parks are made (2 minutes). The first start of each park writes its sprites to a cache (3 minutes
   and more). Measured with a park never opened before: on the panel 10.5 minutes after the first
   start.
-- While the view scrolls: 23 to 31 pictures a second in Forest Frontiers; 10 to 14 across the rides of
-  Bumbly Beach with 250 guests and four rides with music.
-- The two toolbars have a plain background. In the original they are see-through, and the game then
-  paints the park under them again at every step of a scroll: 8 pictures a second in place of 12 in
-  Bumbly Beach. A file `/sd/rct/seethrough.txt` that begins with `y` gives the see-through toolbars
-  back.
+- While the view scrolls in Forest Frontiers: 36 pictures a second with no window open, 27 to 30 with
+  a window open, 15 while a menu is held open. A busy park is slower: 10 to 14 across the rides of
+  Bumbly Beach with 250 guests and four rides with music, measured before the change below.
+- Windows and the two toolbars are not see-through. The original marks every window see-through, and
+  the game then paints the park under each of them again at every step of a scroll (9 to 12 pictures
+  a second with one window open). The toolbars have a plain background for the same reason. A file
+  `/sd/rct/seethrough.txt` that begins with `y` gives the original's behaviour back.
 - Sound effects, ride music, the crowd and the title music, from RollerCoaster Tycoon Classic's `.ogg`
   files or RollerCoaster Tycoon 1 and 2's `css*.dat`. The log shows the mix; **no person has heard it
   yet**.
@@ -28,8 +29,9 @@ RollerCoaster Tycoon Classic:
 - One park is in memory at a time. When you choose another park ("New Game", "Load Game", from a park
   or from the title screen), the app saves the park you leave as an autosave, starts again and opens
   your choice: that takes about 25 seconds.
-- Not tested on the badge: a park larger than Bumbly Beach, and RollerCoaster Tycoon 2's own files (the
-  tests used RollerCoaster Tycoon Classic, all of it on the card).
+- Larger parks on the badge so far: Evergreen Gardens, Crazy Craters, and Crazy Castle from
+  RollerCoaster Tycoon 2's own files, each opened and scrolled by a script, not played. `PARKS.md` has a
+  prediction for every park.
 - A larger park may not fit: Bumbly Beach leaves 6.5 MB of memory free and a save needs 5 MB of it. A
   park that does not fit gives the message "Not enough memory for this park" on the title screen.
   A park with many kinds of rides and scenery is the large one. `PARKS.md` lists which parks should
@@ -60,9 +62,9 @@ on the SD card; you copy nothing else:
   (28 MB) from the game's folder. For sound, copy `Data/css1.dat` (the effects, 5 MB) and the other
   `Data/css*.dat` too (the music: 443 MB of WAV files, so use a card reader). Checked on a PC with the
   GOG Triple Thrill Pack: four parks give the same picture as with RollerCoaster Tycoon Classic's
-  files, and the effects and music play. **On the badge no park of this edition has been seen yet:**
-  the one that was tried, Crazy Castle, needs more memory than the badge has. The game then says "Not
-  enough memory for this park" and shows the title screen; the Six Flags parks are larger still.
+  files, and the effects and music play. **On the badge one park of this edition has been seen:**
+  Crazy Castle (loaded in 45 seconds, scrolled; not played). When a park needs more memory than the
+  badge has, the game says "Not enough memory for this park" and shows the title screen.
 - **RollerCoaster Tycoon Classic** ([GOG](https://www.gog.com/game/rollercoaster_tycoon_classic) or
   Steam) keeps everything in one folder `Assets` in the game's folder (a GOG installer for Windows
   unpacks on any system with `innoextract`): copy `g1.dat` to `Data`, the 2,207 `.pob` files to

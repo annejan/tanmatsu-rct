@@ -1916,6 +1916,184 @@ PATCHES.setdefault("src/openrct2/interface/Screenshot.cpp", []).extend([
 """, 1),
 ])
 
+# --- A scroll with a window open: the picture moves under the window ---
+# Upstream cuts the view in pieces around every window on it and each piece
+# paints its own new strip: with one window in the middle of the view that
+# is four strips a step in place of one (on the badge 20 to 25 pictures a
+# second with the scenario's objective window open, 30 this way). Here a
+# plain window that does not reach from side to side or from top to bottom
+# of the view is not a reason to cut: its pixels are kept, the whole picture
+# moves, the pixels go back, and only the border beside the window where its
+# moved copy landed is painted. Windows that span the view (the toolbars)
+# are cut around as before: that costs no extra strip.
+PATCHES.setdefault("src/openrct2/interface/Viewport.cpp", []).extend([
+    ("""static void viewport_redraw_after_shift(
+    rct_drawpixelinfo* dpi, rct_window* window, rct_viewport* viewport, const ScreenCoordsXY& coords)
+{
+""", """bool gRctMoveUnderWindows = true; // the test script: "windows under|around"
+
+namespace
+{
+    struct RctKeptWindow
+    {
+        const rct_window* window;
+        int32_t left, top, right, bottom;
+        size_t offset;
+    };
+    RctKeptWindow _rctKept[6];
+    int _rctKeptCount = 0;
+    std::vector<uint8_t> _rctKeptPixels;
+
+    bool RctWindowIsKept(const rct_window* w)
+    {
+        for (int i = 0; i < _rctKeptCount; i++)
+            if (_rctKept[i].window == w)
+                return true;
+        return false;
+    }
+
+    // The windows on this view that the picture may move under, and their
+    // pixels. False: do it as upstream.
+    bool RctKeepWindows(rct_drawpixelinfo* dpi, rct_window* window, rct_viewport* viewport, int32_t dx, int32_t dy)
+    {
+        _rctKeptCount = 0;
+        if (!gRctMoveUnderWindows || dpi->x != 0 || dpi->y != 0 || dpi->bits == nullptr)
+            return false;
+        if (abs(dx) >= viewport->width || abs(dy) >= viewport->height)
+            return false;
+        const int32_t vl = std::max<int32_t>(viewport->pos.x, 0), vt = std::max<int32_t>(viewport->pos.y, 0);
+        const int32_t vr = std::min<int32_t>(viewport->pos.x + viewport->width, dpi->width);
+        const int32_t vb = std::min<int32_t>(viewport->pos.y + viewport->height, dpi->height);
+        size_t bytes = 0;
+        for (auto it = window_get_iterator(window); it != g_window_list.end(); it++)
+        {
+            auto w = it->get();
+            if ((w->flags & WF_TRANSPARENT) || w->viewport == viewport)
+                continue;
+            RctKeptWindow kept{ w, std::max<int32_t>(w->windowPos.x, vl), std::max<int32_t>(w->windowPos.y, vt),
+                                std::min<int32_t>(w->windowPos.x + w->width, vr),
+                                std::min<int32_t>(w->windowPos.y + w->height, vb), bytes };
+            if (kept.left >= kept.right || kept.top >= kept.bottom)
+                continue;
+            if (kept.left <= viewport->pos.x && kept.right >= viewport->pos.x + viewport->width)
+                continue;
+            if (kept.top <= viewport->pos.y && kept.bottom >= viewport->pos.y + viewport->height)
+                continue;
+            bytes += static_cast<size_t>(kept.right - kept.left) * (kept.bottom - kept.top);
+            if (_rctKeptCount == static_cast<int>(std::size(_rctKept)) || bytes > 256 * 1024)
+            {
+                _rctKeptCount = 0;
+                return false;
+            }
+            _rctKept[_rctKeptCount++] = kept;
+        }
+        if (_rctKeptCount == 0)
+            return false;
+        try
+        {
+            if (_rctKeptPixels.size() < bytes)
+                _rctKeptPixels.resize(bytes);
+        }
+        catch (const std::bad_alloc&)
+        {
+            _rctKeptCount = 0;
+            return false;
+        }
+        const int32_t stride = dpi->width + dpi->pitch;
+        for (int i = 0; i < _rctKeptCount; i++)
+        {
+            const auto& k = _rctKept[i];
+            uint8_t* to = _rctKeptPixels.data() + k.offset;
+            for (int32_t y = k.top; y < k.bottom; y++, to += k.right - k.left)
+                std::memcpy(to, dpi->bits + y * stride + k.left, k.right - k.left);
+        }
+        return true;
+    }
+
+    // After the move: the windows' pixels back, and the view painted where
+    // a window's moved copy lies beside it.
+    void RctPutWindowsBack(rct_drawpixelinfo* dpi, rct_viewport* viewport, int32_t dx, int32_t dy)
+    {
+        const int kept = _rctKeptCount;
+        _rctKeptCount = 0;
+        const int32_t stride = dpi->width + dpi->pitch;
+        for (int i = 0; i < kept; i++)
+        {
+            const auto& k = _rctKept[i];
+            const uint8_t* from = _rctKeptPixels.data() + k.offset;
+            for (int32_t y = k.top; y < k.bottom; y++, from += k.right - k.left)
+                std::memcpy(dpi->bits + y * stride + k.left, from, k.right - k.left);
+        }
+        const int32_t vl = std::max<int32_t>(viewport->pos.x, 0), vt = std::max<int32_t>(viewport->pos.y, 0);
+        const int32_t vr = std::min<int32_t>(viewport->pos.x + viewport->width, dpi->width);
+        const int32_t vb = std::min<int32_t>(viewport->pos.y + viewport->height, dpi->height);
+        auto draw = [&](int32_t left, int32_t top, int32_t right, int32_t bottom) {
+            left = std::max(left, vl);
+            top = std::max(top, vt);
+            right = std::min(right, vr);
+            bottom = std::min(bottom, vb);
+            if (left < right && top < bottom)
+                window_draw_all(dpi, left, top, right, bottom);
+        };
+        for (int i = 0; i < kept; i++)
+        {
+            const RctKeptWindow k = _rctKept[i];
+            const int32_t top = k.top + std::min(dy, 0), bottom = k.bottom + std::max(dy, 0);
+            if (dx > 0)
+                draw(k.right, top, k.right + dx, bottom);
+            else if (dx < 0)
+                draw(k.left + dx, top, k.left, bottom);
+            if (dy > 0)
+                draw(k.left, k.bottom, k.right, k.bottom + dy);
+            else if (dy < 0)
+                draw(k.left, k.top + dy, k.right, k.top);
+        }
+    }
+} // namespace
+
+static void viewport_redraw_after_shift(
+    rct_drawpixelinfo* dpi, rct_window* window, rct_viewport* viewport, const ScreenCoordsXY& coords)
+{
+""", 1),
+        ("""        if (viewport == window->viewport || viewport->pos.x + viewport->width <= window->windowPos.x
+""", """        if (viewport == window->viewport || RctWindowIsKept(window)
+            || viewport->pos.x + viewport->width <= window->windowPos.x
+""", 1),
+        ("""    viewport_redraw_after_shift(dpi, window, viewport, { x_diff, y_diff });
+}
+""", """    const bool rctKept = RctKeepWindows(dpi, window, viewport, x_diff, y_diff);
+    viewport_redraw_after_shift(dpi, window, viewport, { x_diff, y_diff });
+    if (rctKept)
+        RctPutWindowsBack(dpi, viewport, x_diff, y_diff);
+}
+""", 1),
+])
+
+
+# --- Only a window with a see-through colour is see-through ---
+# Upstream marks every window of a theme WF_TRANSPARENT ("there doesn't seem
+# to be any side-effects"). The side effect on the badge: at every step of a
+# scroll the view is painted again under every open window, and the window
+# itself is painted for every strip that touches it (the objective window:
+# 14 paints and 50 ms a picture; 9 to 12 pictures a second against 28 to 30).
+# It also put the flag back on the toolbars that TopToolbar.cpp makes plain.
+# Windows that are made see-through where they are created keep that.
+PATCHES.setdefault("src/openrct2-ui/interface/Theme.cpp", []).extend([
+    ("""    // Some windows need to be transparent even if the colours aren't.
+    // There doesn't seem to be any side-effects for all windows being transparent
+    window->flags |= WF_TRANSPARENT;
+""", """    extern bool gRctOpaqueToolbars; // port/plugin/rct_engine.cpp
+    bool rctSeeThrough = !gRctOpaqueToolbars;
+    for (int32_t i = 0; i < 6; i++)
+        if (window->colours[i] & COLOUR_FLAG_TRANSLUCENT)
+            rctSeeThrough = true;
+    if (gRctOpaqueToolbars && (window->classification == WC_TOP_TOOLBAR || window->classification == WC_BOTTOM_TOOLBAR))
+        rctSeeThrough = false;
+    if (rctSeeThrough)
+        window->flags |= WF_TRANSPARENT;
+""", 1),
+])
+
 def read(path):
     with open(path, "rb") as f:
         return f.read()

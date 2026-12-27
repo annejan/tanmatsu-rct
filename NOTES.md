@@ -902,14 +902,50 @@ on the card (`g-eg.ppm`, `g-crc.ppm`, `g-cc.ppm`).
 - The model said "unknown" for Crazy Craters (21.30); it fits with 1.65 MB at the lowest. So the "fits"
   limit can go up to at least that: 28 of the 35 "unknown" Classic parks are under it.
 - A still view of Evergreen Gardens: 39.9 pictures a second, 40 updates, engine draw 6.1 ms.
-- **Open: the scroll is slow in every park, Forest Frontiers too** (9.1 and 11.4; engine draw 97 and 75
-  ms a picture). Logs of 2026-12-25 and 26 have 28 to 33 a second for the same script line
-  (`engine scroll 24 0 60`, engine draw 12 to 19 ms). The store's cache was not the cause in Crazy
-  Castle (745 misses in 884,000). Not known: which commit since `4d501f7`, or the card's settings
-  since the fresh-card test (a new user folder; the see-through toolbars cost this much before). The
-  PC count of a whole picture is the same as before. Next: the same script with the pair of
-  `4d501f7` and with this one.
+- The scroll is slow in every park, Forest Frontiers too (9.1 and 11.4; engine draw 97 and 75 ms a
+  picture). It is not from today and not a setting: `host/badge/r/soak-log2.txt` of 2026-12-26 22:19
+  has 9.2 and 11.5 (95.9 and 73.5 ms) for the same park and script line. The logs with 27 to 33 a second
+  are saved games, or scripts that first clicked the objective window shut (`engine point 27 2`). See
+  "A scroll with a window open" below.
 - Left for the owner: Evergreen Gardens open, no script, no time limit.
+
+## A scroll with a window open (2026-12-27, 21:20 to 21:45, on the badge)
+
+Forest Frontiers scrolled at 9 to 12 pictures a second with the scenario's objective window open and at
+28 to 30 with it shut. It was so in every build (the log of 2026-12-26 22:19 has the same numbers); the
+fast logs were saved games, which open no window, or scripts that shut the window first.
+
+Found by counting, not by reading. My first reading ("upstream cuts the view around the window, four
+strips for one") gave a change that drew right and gained almost nothing. A plugin that counted, per
+scroll, the paints and milliseconds of each window class, the view's painted rectangles and each
+window's flags showed it in one run of 50 seconds:
+
+- `ColourSchemeUpdate()` (`Theme.cpp`) ends with `window->flags |= WF_TRANSPARENT` for every window of
+  a theme. So in a scroll the view is painted under every open window at every step, and the window is
+  painted for every strip that touches it: the objective window 14 times a picture, 50 ms a picture.
+- The same line put the flag back on the two toolbars after their first update, so the plain toolbars
+  of 2026-12-26 were see-through again for the scroll (their look stayed plain). The view painted
+  800x28 and 800x32 pixels under them at every step.
+
+Two changes (`patch_engine.py`): a window is see-through only when one of its colours is, or when it is
+made so where it is created; and in a scroll the picture moves under a plain window that does not span
+the view: its pixels are kept, put back, and the border beside it is painted
+(`engine windows under|around` in a debug build compares).
+
+| Forest Frontiers, pictures a second (engine's drawing, ms) | before | after |
+|---|---|---|
+| objective window open | 9.2 and 11.5 (95, 74) | 30.5 and 29.9 (20.6); 20.0 and 24.6 with upstream's cut around the window |
+| no window | 28.5 and 29.4 (21) | 35.8 and 35.9 (6.5, 5.9) |
+| path window open | 16.8 and 17.3 (47, 45) | 29.4 and 27.4 (21, 24) |
+| path window and a menu held open | | 15.3 (52): a menu is see-through where it is made |
+
+Check of the picture: four pairs of the app's shots (400x240), after a scroll and after a full redraw,
+with the objective window, the path window and a menu: 28 to 197 of 96,000 pixels differ, all in things
+that move by themselves (the window's tab picture, a tooltip, a toolbar button, the date). A shot taken
+while a scroll runs can show black blocks: the painter clears a column before it paints it.
+
+Not tested: a ride window, a busy park (Bumbly Beach's 10 to 14 is from before), the release build, any
+window that counted on the blanket flag for a see-through part.
 
 ## State on 2026-12-26, 16:20
 
@@ -1357,6 +1393,23 @@ on the card (`g-eg.ppm`, `g-crc.ppm`, `g-cc.ppm`).
 - The app must not rename or delete an asset that the app repository installed: keep the archive and
   decide by a version file in the unpacked folder. Source: `rct_app.c`. Badge: no (not checked what the
   launcher does with a renamed asset). Belongs: tanmatsu, app repository.
+
+- **Upstream may mark every window see-through, and then a scroll paints the view under each of them.**
+  OpenRCT2's `ColourSchemeUpdate()` sets `WF_TRANSPARENT` on every themed window ("no side effects" on a
+  PC). On the badge one open window made a scroll three times slower, and the flag undid an earlier
+  cure for the toolbars without a visible sign. After a cure that sets a flag, log the flag from the
+  running game. Source: `patch_engine.py` (Theme.cpp), NOTES "A scroll with a window open". Badge: yes
+  (9-12 to 30 pictures a second). Belongs: performance.md, engines with a window system over a view.
+- **Count before a second theory.** A change from reading the source gained nothing; a debug plugin
+  that logged paints and ms per window class, the painted rectangles and the window flags found the
+  cause in one 50 s run. Cheap counters per scroll in the script's log line beat a profiler here.
+  Source: this session, runs w2 and w3 (`host/scripts`). Badge: yes. Belongs: SKILL.md, measuring.
+- **Measure a scroll in the state a player has: a window open.** Every scenario opens its objective
+  window; saved games and scripts that click it shut gave 28 to 33 and hid the slow case for two days.
+  Source: `host/badge/r/soak-log2.txt` against `snd1-log.txt`. Badge: yes. Belongs: measuring.md.
+- **A shot taken by the app while the engine paints can show half-painted columns.** Wait after a
+  scroll before a shot that is compared. Source: runs w3 (2,927 pixels differ) and w4 (44). Badge: yes.
+  Belongs: testing by script.
 
 ## Open questions for the owner
 

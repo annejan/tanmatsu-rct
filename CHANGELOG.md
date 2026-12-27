@@ -11,13 +11,15 @@ The first release.
   (two cores paint). Bumbly Beach with 250 guests and four rides with music: 10 to 14 across the rides.
 - Memory for larger parks: an object's sprite table is not kept twice, tables that grow are in pieces,
   a large object is decoded from the card in pieces, and the sprite cache is small while a park loads.
-  On a PC 101 of the 139 parks of RollerCoaster Tycoon Classic should fit (`PARKS.md`); on the badge
-  this is not tried yet.
+  On a PC 101 of the 139 parks of RollerCoaster Tycoon Classic should fit (`PARKS.md`). On the badge
+  three parks that did not fit before are on the panel: Evergreen Gardens, Crazy Craters, and Crazy
+  Castle from RollerCoaster Tycoon 2's files.
 - One park is in memory at a time. "New Game" and "Load Game", from a park or from the title screen,
   save the park you leave as an autosave and start the app again with your choice (about 25 seconds).
   The app opens the park that was open last; the first time it shows the title screen.
-- The toolbars have a plain background, which makes scrolling half as fast again; `seethrough.txt` on
-  the card gives the original's see-through toolbars.
+- Windows and toolbars are not see-through, and the picture moves under an open window in a scroll:
+  27 to 30 pictures a second in Forest Frontiers with a window open (9 to 12 before), 36 with none.
+  `seethrough.txt` on the card gives the original's see-through windows and toolbars.
 - Sound effects, ride music, the crowd and the title music, from RollerCoaster Tycoon Classic's `.ogg`
   files or the `css*.dat` files of RollerCoaster Tycoon 1 and 2. The volume keys set the volume. The
   game plays without the music files and says so once.

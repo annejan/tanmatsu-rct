@@ -5,8 +5,13 @@ patched engine and counts the most memory that is in use at the same time (64-bi
 order of the parks counts). The two limits come from six parks that were tried on the badge on
 2026-12-27, before the memory work of that day: Dynamite Dunes, the largest that fitted, and Evergreen
 Gardens, the smallest that did not. "fits" is at or under the first, "no" at or over the second,
-"unknown" between them. **After that work no large park has been on the badge yet.** A park grows
-while you play, and a save needs memory too.
+"unknown" between them. A park grows while you play, and a save needs memory too.
+
+Tried on the badge after that work (2026-12-27, evening): Evergreen Gardens (17.31 here, 4.7 MB of
+PSRAM free at the lowest), Crazy Castle from RollerCoaster Tycoon 2's files (17.41, 4.8 MB) and Crazy
+Craters (21.30, an "unknown": it fits, with 1.65 MB free at the lowest). So the parks marked
+"unknown" under 21.30 probably fit too: 28 of the 35 of RollerCoaster Tycoon Classic. The table below
+keeps the limits of before, and no other large park was tried.
 
 | edition | fits | unknown | no |
 |---|---|---|---|
