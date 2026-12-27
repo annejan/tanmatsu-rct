@@ -275,10 +275,61 @@ static void test_fresh_card(void) {
     unlink(RCT_GAME_DIR "/fresh.txt.done");
     rename(RCT_GAME_DIR "/fresh.txt", RCT_GAME_DIR "/fresh.txt.done");
 }
+
+// The way back from fresh.txt, with a file restore.txt: each *.wasN (the
+// highest N) gets its own name again, and what has that name now becomes
+// *.badN. For a test that died before the card was whole again.
+static void test_restore_card(void) {
+    if (!exists(RCT_GAME_DIR "/restore.txt")) {
+        return;
+    }
+    static char paths[6][112];
+    snprintf(paths[0], sizeof(paths[0]), RCT_GAME_DIR "/openrct2");
+    const char* const made[] = {"objects.idx", "tracks.idx", "scenarios.idx", "sprites.pak", "sprites.pak.idx"};
+    for (size_t i = 0; i < 5; i++) {
+        snprintf(paths[i + 1], sizeof(paths[0]), "%s/user/%s", rct_host_data_dir(), made[i]);
+    }
+    for (size_t i = 0; i < 6; i++) {
+        char was[128], bad[128];
+        for (int n = 99; n >= 1; n--) {
+            snprintf(was, sizeof(was), "%.111s.was%d", paths[i], n);
+            if (!exists(was)) {
+                continue;
+            }
+            int err = 0;
+            if (exists(paths[i])) {
+                for (int m = 1; m < 100; m++) {
+                    snprintf(bad, sizeof(bad), "%.111s.bad%d", paths[i], m);
+                    if (!exists(bad)) {
+                        err = rename(paths[i], bad) == 0 ? 0 : errno;
+                        break;
+                    }
+                }
+            }
+            if (err == 0) {
+                err = rename(was, paths[i]) == 0 ? 0 : errno;
+            }
+            ESP_LOGI(TAG, "restore.txt: %s -> %s: %s", was, paths[i], err == 0 ? "done" : strerror(err));
+            // The folder that comes back is the same data without the
+            // number: with it, the app does not unpack over it again.
+            if (err == 0 && i == 0) {
+                FILE* f = fopen(RCT_GAME_DIR "/openrct2/version.txt", "w");
+                if (f != NULL) {
+                    fputs(RCT_DATA_VERSION "\n", f);
+                    fclose(f);
+                }
+            }
+            break;
+        }
+    }
+    unlink(RCT_GAME_DIR "/restore.txt.done");
+    rename(RCT_GAME_DIR "/restore.txt", RCT_GAME_DIR "/restore.txt.done");
+}
 #endif
 
 static void prepare_files(void) {
 #ifndef RCT_RELEASE
+    test_restore_card();
     test_fresh_card();
 #endif
     // OpenRCT2's own data. The archive that came with the app stays where
