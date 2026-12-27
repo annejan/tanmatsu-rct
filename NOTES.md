@@ -693,6 +693,65 @@ count as progress. Neither reads objects or sprites (read in the source: `Scenar
 9 pictures equal, the same pack and list sizes. `save-test.sh`: both saves the same sizes and pictures.
 The list of objects: the same. No difference found.
 
+## The slot of a new player's card (2026-12-27, 04:00 to 04:30, on the badge)
+
+Debug pair of commit `4d501f7`, RollerCoaster Tycoon Classic on the card, volume 0 (the owner slept
+beside the badge; each run's log says "Sound started, volume 0%: silent, the amplifier is off"). The
+host's camera showed black, so there is no picture of a bar. The slot ended early: the owner needed the
+card. Logs: `host/badge/r/a-log.txt` (the second start only), `b-log.txt`, `c-log.txt`.
+
+**Run A, a new player's card.** `fresh.txt` gave OpenRCT2's data, the three lists and the sprite cache
+another name; the archive was in the app repository's folder. What a new player waits for:
+
+| from the start | what |
+|---|---|
+| 0:04 to 5:12 | OpenRCT2's data unpacked: 308 s for 2,175 files (the estimate was 5 minutes) |
+| 5:13 | the list of objects copied, not made ("Building object index" is not in the log) |
+| 5:17 to 6:53 | the list of track designs: 96 s for 205 files |
+| 6:54 to 7:06 | the list of parks: 12 s for 139 |
+| 7:06 to 10:25 | Dynamite Dunes, never opened before: its sprites go to a new cache, about 200 s |
+| 10:25 | the park on the panel; 36 pictures a second with a still view, 14.8 in the first seconds |
+
+- Lowest free PSRAM in Dynamite Dunes 1.9 MB (5.5 MB free once loaded).
+- Evergreen Gardens, chosen from the park by a load (restart, 80 s): "Not enough memory for this park",
+  the title screen, a clean exit. The first park of RollerCoaster Tycoon Classic that is too large
+  without the test's `hog.txt`. The log has "[ARRSW2] Error (5): Bad image table" twice before it: see
+  below.
+- At that exit the debug build logs "An assertion failed ... 59234 images were not freed". The engine
+  still ends with 0.
+
+**Run B, the list made by the badge** (a 1-byte `objects.idx`): "Building object index (2144 items)",
+"Finished building object index in 108.15 seconds". Before the fix: 17 minutes, then `std::bad_alloc`.
+Free PSRAM went from 18.3 to 17.4 MB during the job. The list is the PC's but for 4 bytes of header
+padding (offset 0x14). Dynamite Dunes on the panel 142 s after the start (26 s for the park itself, its
+sprites now in the cache).
+
+**Run C, RollerCoaster Tycoon 2's folder: a fault.** Crazy Castle's first load was ended by the stall
+detector after 240 s. It was no hang: the game's task was in `fread` on the card (the crash record's
+stack: `sd_host_wait_for_event` under `f_read`). A park's first load copies the sprites of each of its
+objects to the cache and reported no progress; Dynamite Dunes needed 200 s, so RollerCoaster Tycoon
+Classic was near the limit too. Fix (after the slot, **not yet on the badge**): the loop that loads a
+park's objects calls `rct_host_loading("objects of this park", i, n)`, which counts as progress and
+draws a bar with "Loading the park. The first time it takes some minutes: its pictures are copied to a
+cache." The sprites that were written before the stop stay in the cache (the store writes its list in
+pieces of 128 KB now), so a second start goes on from there.
+
+Not reached: Crazy Castle on the panel, Six Flags Magic Mountain, the release pair (step D).
+
+**`ARRSW2.POB`, "Bad image table".** `ImageTable::Read` logs this for any exception while it reads an
+object's sprites, and the first thing it does is allocate the whole sprite data (`make_unique`, 2 MB
+for this object). In Evergreen Gardens memory ran out there, and the load then ended with "Not enough
+memory for this park". It is the same fault seen one level lower, not a bad file: the PC build loads
+Evergreen Gardens and draws it with no such line (`openrct2-cli screenshot`, after the slot).
+
+**After the slot, PC only:** the fix for run C (both pairs built, `compare.sh` 9 pictures equal);
+`rct-openrct2.zip`, the same data as a plain folder for a card reader, beside the `.tgz` (the tool
+makes both, CI attaches both); Viznut's name in `rct_font.h` and LICENSE.
+
+**Left on the card** (the owner then took it to the laptop): the debug pair, the new `openrct2` folder,
+the lists and a sprite cache of 43.9 MB, `last.txt` = Dynamite Dunes, volume 0, `data.txt` empty, no
+test script armed. The old folder and files as `*.was1`, for the coordinator to delete.
+
 ## State on 2026-12-26, 16:20
 
 - On the badge since 17:33: the debug build with the music fix (app crc32 0xa1aace86) and its `rct.plg`
@@ -1083,6 +1142,31 @@ The list of objects: the same. No difference found.
   A made file that must hold certain paths gets a check for them in the tool that makes it. Source:
   `tools/make-openrct2-data.py` (the count of `/sd/rct/openrct2/object/` in the list). Badge: no.
   Belongs: tanmatsu, releasing (CI), and port-game, PC-made indexes.
+- A stall detector that ends an app after N seconds without progress must get progress from every
+  long job that draws no picture, and the first load of real data is such a job: a park's first load
+  wrote sprites to a cache for 200 s (one edition) and over 240 s (the other), and the detector ended
+  the second. Find these jobs by timing each phase of a first start on the badge with an empty cache,
+  not with the cache of earlier tests; give each a progress call and a bar. Source: NOTES.md "The slot
+  of a new player's card", run C; `patch_engine.py` (`ObjectManager.cpp`, `rct_host_loading`). Badge:
+  yes for the fault, no for the fix. Belongs: port-game, the stall detector and first-start checks.
+- Test a first start as a new player has it without a card reader: a debug-only hook that renames the
+  made folders and caches (`*.wasN`), and a second hook that renames them back, built before the first
+  is used. Badgelink has no delete or rename. Source: `rct_app.c` (`test_fresh_card`,
+  `test_restore_card`). Badge: yes (`fresh.txt` ran; `restore.txt` did not need to). Belongs: tanmatsu
+  or port-game, testing on a shared badge.
+- Volume 0 must be silence for a test beside a sleeping person: zeros to the codec and the amplifier
+  off, set from a file before the first start, and a log line that says so. `tpk_audio_start` switches
+  the amplifier on whatever the volume. Source: `rct_audio.c`, commit `9c7e062`. Badge: yes (the log
+  line; nobody listened). Belongs: port kit (tpk_audio: amplifier off at volume 0) and tanmatsu, audio.
+- An error from a lower layer in a log can be memory running out: "Bad image table" came from a
+  `catch (const std::exception&)` around an allocation. Before a file is called bad, read what the
+  `try` covers and check the same file on the PC. Source: `ImageTable.cpp` (`ImageTable::Read`). Badge:
+  yes. Belongs: port-game, reading engine logs.
+- A build command that the harness moved to the background is still running after a hand-back and a
+  new message. Look for it (`ps -C ninja`) before starting the build again: two `ninja` ran in one
+  build folder here for 5 minutes, on two cores, until one was stopped with SIGINT (ninja then removes
+  the output it was writing). Source: this session, 2026-12-27. Badge: no. Belongs: port-game, the
+  rules for a shared machine.
 - The app must not rename or delete an asset that the app repository installed: keep the archive and
   decide by a version file in the unpacked folder. Source: `rct_app.c`. Badge: no (not checked what the
   launcher does with a renamed asset). Belongs: tanmatsu, app repository.

@@ -83,11 +83,13 @@ jobs:
           python3 tools/make-openrct2-data.py --cli host/pceng/openrct2-cli --out . --no-sandbox
           # The app's own unpacker reads it, and gives the files that were packed.
           tools/host/test-unpack.sh rct-openrct2.tgz work/openrct2
-          sha256sum rct-openrct2.tgz
+          sha256sum rct-openrct2.tgz rct-openrct2.zip
       - uses: actions/upload-artifact@v7
         with:
           name: rct-openrct2
-          path: rct-openrct2.tgz
+          path: |
+            rct-openrct2.tgz
+            rct-openrct2.zip
 
   # A tag like v0.1.0 makes a GitHub release with the app, the engine and
   # OpenRCT2's data attached.
@@ -108,4 +110,4 @@ jobs:
         run: |
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --generate-notes
-          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber rct-tanmatsu.bin rct.plg rct-openrct2.tgz
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber rct-tanmatsu.bin rct.plg rct-openrct2.tgz rct-openrct2.zip

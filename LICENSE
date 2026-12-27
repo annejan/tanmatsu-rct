@@ -57,9 +57,11 @@ licence. All of them allow this combination.
    - MIT: the USB mouse (port/app/usb_mouse.c, usb_mouse.h) and two tools;
      also the notes, the settings and the icons (REUSE.toml).
    - Zlib: the SDL configuration header (port/plugin/SDL_config_tanmatsu.h).
-   - CC0-1.0: the letters of the start screen (port/app/rct_font.h, from
-     unscii-16 by Viznut, which is in the public domain), the Makefile, the
-     top CMakeLists.txt and main/idf_component.yml.
+   - CC0-1.0: the letters of the start and error screens
+     (port/app/rct_font.h), the Makefile, the top CMakeLists.txt and
+     main/idf_component.yml.
+   The letters in rct_font.h are unscii-16 by Viznut
+   (http://viznut.fi/unscii/), which is in the public domain.
 
 7. The app binary also has these libraries in it. They are not in this
    repository: the build gets them from ESP-IDF, its compiler and the

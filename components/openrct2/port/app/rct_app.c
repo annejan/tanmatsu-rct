@@ -69,7 +69,10 @@ void rct_host_loading(const char* what, unsigned done, unsigned total) {
     } else {
         char name[64];
         snprintf(name, sizeof(name), "%s: %u of %u", what, done, total);
-        rct_screen_progress("Reading the game's files. This is done once and takes a minute or two.", name, done * 100 / total);
+        const bool park = strncmp(what, "objects of", 10) == 0;
+        rct_screen_progress(park ? "Loading the park. The first time it takes some minutes: its pictures are copied to a cache."
+                                 : "Reading the game's files. This is done once and takes a minute or two.",
+                            name, done * 100 / total);
     }
     rct_screen_end();
 }

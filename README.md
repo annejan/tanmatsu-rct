@@ -9,9 +9,10 @@ RollerCoaster Tycoon Classic:
 
 - A park loads in 20 to 30 seconds and runs at the game's full speed of 40 updates a second, with 36
   pictures a second in a quiet park while the view stands still. The first start takes longer, once,
-  and a bar shows it: OpenRCT2's own data is unpacked (about 5 minutes), then the lists of parks and
-  track designs are made (under a minute). The first start of each park writes its sprites to a cache
-  (minutes).
+  and a bar shows it: OpenRCT2's own data is unpacked (5 minutes), then the lists of track designs and
+  parks are made (2 minutes). The first start of each park writes its sprites to a cache (3 minutes
+  and more). Measured with a park never opened before: on the panel 10.5 minutes after the first
+  start.
 - While the view scrolls: 23 to 31 pictures a second in Forest Frontiers; 10 to 14 across the rides of
   Bumbly Beach with 250 guests and four rides with music.
 - The two toolbars have a plain background. In the original they are see-through, and the game then
@@ -73,7 +74,9 @@ on the SD card; you copy nothing else:
   bar. It has no file of the game in it: OpenRCT2's data is free (GPL-3.0, and CC BY 4.0 for the
   objects; `openrct2/OBJECTS.txt` on the card names the sources). The archive also has a list of the
   objects, made on a PC with the same engine; without it the engine makes that list itself, which
-  takes minutes on the badge. For a build from source, take `rct-openrct2.tgz` from the
+  takes minutes on the badge. With the card in a card reader anyway, you can skip the 5 minutes: take
+  `rct-openrct2.zip` from the [releases](https://github.com/annejan/tanmatsu-rct/releases), unpack it
+  on the PC and copy its folder `rct` to the card (it holds `rct/openrct2`). For a build from source, take `rct-openrct2.tgz` from the
   [releases](https://github.com/annejan/tanmatsu-rct/releases) or make it with
   `tools/make-openrct2-data.py`, and copy it to `/sd/rct`.
 

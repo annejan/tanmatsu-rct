@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Anne Jan Brouwer
+// SPDX-FileCopyrightText: Viznut (unscii-16, http://viznut.fi/unscii/)
 // SPDX-License-Identifier: CC0-1.0
 //
 // The letters of the start and error screens: characters 32 to 126 of
-// unscii-16 by Viznut (http://pelulamu.net/unscii/), which is in the public
+// unscii-16 by Viznut (http://viznut.fi/unscii/), which is in the public
 // domain. 8x16 pixels, a byte a line, the leftmost pixel in bit 7.
 #pragma once
 

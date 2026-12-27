@@ -20,6 +20,10 @@ packs both. The app unpacks the archive at its next start, to /sd/rct:
     openrct2/version.txt                  what the app compares, to unpack only once
     openrct2/licence.txt, contributors.md, OBJECTS.txt   whose work this is
 
+It also writes rct-openrct2.zip: the same files as a folder rct/openrct2, for
+copying to the card with a card reader, which saves the 5 minutes that the
+badge needs to unpack 2,175 small files.
+
 No file of the game is in it: OpenRCT2's data is GPL-3.0 (g2.dat, the texts)
 and CC BY 4.0 (the objects, github.com/OpenRCT2/objects).
 
@@ -38,6 +42,7 @@ import subprocess
 import sys
 import tarfile
 import urllib.request
+import zipfile
 
 VERSION = "0.3.5.1"
 OBJECTS = "1.0.21"
@@ -183,6 +188,17 @@ def pack(root, out):
             tar.addfile(info, io.BytesIO(data))
     with open(path, "wb") as f:
         f.write(raw.getvalue())
+    # The same files as a plain folder, for a player who has the card in a
+    # card reader anyway (for the game's files): unpack it on the PC and copy
+    # the folder "rct" to the card. The app then finds version.txt and does
+    # not unpack the archive, which takes it 5 minutes.
+    with zipfile.ZipFile(os.path.join(out, "rct-openrct2.zip"), "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        for name in names:
+            info = zipfile.ZipInfo("rct/" + name, date_time=(2021, 7, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            with open(os.path.join(os.path.dirname(root), name), "rb") as f:
+                z.writestr(info, f.read())
     return path, len(names)
 
 

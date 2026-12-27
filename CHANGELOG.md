@@ -32,5 +32,5 @@ Known limits:
 - RollerCoaster Tycoon 2's own files were checked on a PC, not on the badge.
 - A busy park scrolls at 10 to 14 pictures a second across its rides.
 - An autosave pauses the game for 3 seconds.
-- The first start unpacks OpenRCT2's data (about 5 minutes) and makes the lists of parks and track
-  designs (under a minute), and the first start of a park writes its sprites to a cache: minutes, once.
+- The first start unpacks OpenRCT2's data (5 minutes) and makes the lists of track designs and parks
+  (2 minutes), and the first start of a park writes its sprites to a cache (3 minutes and more): once.
