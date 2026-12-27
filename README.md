@@ -31,7 +31,9 @@ RollerCoaster Tycoon Classic:
 - Not tested on the badge: a park larger than Bumbly Beach, and RollerCoaster Tycoon 2's own files (the
   tests used RollerCoaster Tycoon Classic, all of it on the card).
 - A larger park may not fit: Bumbly Beach leaves 6.5 MB of memory free and a save needs 5 MB of it. A
-  park that does not fit gives the message "Not enough memory for this park" on the title screen. An
+  park that does not fit gives the message "Not enough memory for this park" on the title screen.
+  Seen on the badge: Forest Frontiers, Bumbly Beach and Dynamite Dunes fit; Evergreen Gardens, Crazy
+  Craters and Crazy Castle do not. A park with many kinds of rides and scenery is the large one. An
   autosave pauses the game for 3 seconds.
 
 ## Game data
@@ -58,9 +60,9 @@ on the SD card; you copy nothing else:
   (28 MB) from the game's folder. For sound, copy `Data/css1.dat` (the effects, 5 MB) and the other
   `Data/css*.dat` too (the music: 443 MB of WAV files, so use a card reader). Checked on a PC with the
   GOG Triple Thrill Pack: four parks give the same picture as with RollerCoaster Tycoon Classic's
-  files, and the effects and music play. **Not tried on the badge yet.** Its large parks (the Six
-  Flags parks) need more memory than the badge has: the game says "Not enough memory for this park"
-  and shows the title screen.
+  files, and the effects and music play. **On the badge no park of this edition has been seen yet:**
+  the one that was tried, Crazy Castle, needs more memory than the badge has. The game then says "Not
+  enough memory for this park" and shows the title screen; the Six Flags parks are larger still.
 - **RollerCoaster Tycoon Classic** ([GOG](https://www.gog.com/game/rollercoaster_tycoon_classic) or
   Steam) keeps everything in one folder `Assets` in the game's folder (a GOG installer for Windows
   unpacks on any system with `innoextract`): copy `g1.dat` to `Data`, the 2,207 `.pob` files to

@@ -776,6 +776,33 @@ Log: `host/badge/r/d-log.txt`.
 - `stop_boot_watchdog()` from SuperTux (867a5cc) is in `main/main.c`; the log line "The boot watchdog:
   off after N tries" says what it found.
 
+## Part 2 of the evening round (2026-12-27, 19:27 to 19:40, on the badge)
+
+Debug pair of `2a7b18a`, volume 60. Logs: `host/badge/r/f-log-first.txt` (Crazy Craters, first load);
+the other two runs from the console only. "The boot watchdog: off after 0 tries" in each run.
+
+| park | result | time | lowest free PSRAM |
+|---|---|---|---|
+| Crazy Castle (RollerCoaster Tycoon 2's folder) | "Not enough memory for this park", title screen | 78.6 s | 1.29 MB |
+| Crazy Craters (Classic), never opened | the same | 275 s | 0.04 MB |
+| Crazy Craters again, sprites in the cache | the same | 113 s | 0.27 MB |
+
+- **No park was on the panel**; each run showed the title screen (the script's shot is of it) and left
+  for the launcher with "The engine ended with 0".
+- **The stall fix holds**: Crazy Craters' first load ran 275 s, 20 MB of sprites written, and the
+  detector (240 s) did not end it.
+- The sprite list in pieces works: no request for 1.6 MB any more, and Crazy Castle came 5 s further.
+  It still does not fit: 102,407 sprites of objects against the parks that do fit.
+- Crazy Craters has 158,626 such sprites, and `ARRX.POB` (5.8 MB, the largest object file) is read
+  into one block: "Allocation of 5774360 bytes failed", `std::bad_alloc when processing object`. At
+  258 s the sprite cache made itself smaller ("the memory is in pieces"), at 275 s 43 KB were free.
+- So the limit is the number of objects with large sprite sets in a park, in both editions. What
+  could move it (not done): read an object's sprites from the file in parts in place of one block
+  (`SawyerChunkReader::ReadChunk`, `ImageTable::Read`); 16 bytes a sprite in the engine's list is
+  2.5 MB for Crazy Craters.
+- A park that fails leaves no `last.txt`: the next start goes to the title screen, not to the same
+  failure.
+
 ## State on 2026-12-26, 16:20
 
 - On the badge since 17:33: the debug build with the music fix (app crc32 0xa1aace86) and its `rct.plg`
