@@ -15,7 +15,7 @@ extern "C" {
 
 enum {
     RCT_IN_SCANCODE,  // code: the BSP's scancode, with its release bit
-    RCT_IN_SPACE_L,   // code: 1 is down. The three keys below the space bar
+    RCT_IN_SPACE_L,   // code: 1 is down. The three keys of the space bar
     RCT_IN_SPACE_M,
     RCT_IN_SPACE_R,
     RCT_IN_POWER,

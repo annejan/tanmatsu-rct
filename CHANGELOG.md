@@ -1,5 +1,10 @@
 # Changes
 
+## 0.1.1 (2026-12-28)
+
+- The middle space key is the left mouse button too, as the left space key is. It was the middle mouse
+  button, which the game does not use. The right space key is still the right mouse button.
+
 ## 0.1.0 (2026-12-26)
 
 The first release.

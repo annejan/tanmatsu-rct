@@ -122,7 +122,8 @@ The first time a park's objects are used, the app writes their sprites to
 |---|---|
 | USB mouse | the pointer; left and right button as in the game, the wheel zooms |
 | Fn + arrow keys | move the pointer without a mouse |
-| the three keys below the space bar | left, middle and right mouse button |
+| left and middle space key | left mouse button |
+| right space key | right mouse button |
 | arrow keys | scroll the view |
 | Fn + F1 to F6 | F7 to F12 |
 | the other keys | the game's own shortcuts |

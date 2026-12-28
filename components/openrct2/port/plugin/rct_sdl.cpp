@@ -423,11 +423,16 @@ namespace
                     scancode(in.code, ms);
                     break;
                 case RCT_IN_SPACE_L:
-                    pushButton(SDL_BUTTON_LEFT, in.code != 0, ms);
-                    break;
                 case RCT_IN_SPACE_M:
-                    pushButton(SDL_BUTTON_MIDDLE, in.code != 0, ms);
+                {
+                    // Both are the left button: the game has no use for the
+                    // middle one. It goes up when neither is down, so a thumb
+                    // that slides from one to the other does not let go.
+                    static bool held[2];
+                    held[in.kind == RCT_IN_SPACE_M] = in.code != 0;
+                    pushButton(SDL_BUTTON_LEFT, held[0] || held[1], ms);
                     break;
+                }
                 case RCT_IN_SPACE_R:
                     pushButton(SDL_BUTTON_RIGHT, in.code != 0, ms);
                     break;
