@@ -344,7 +344,7 @@ rides, two painters, a scroll round of 4 x 60 steps every 31 s, volume 15 %, 1,7
 **On the badge now**: the release app (12 AppFS pages, 770,336 bytes, crc32 0xc69030d4) and its `rct.plg`
 (5,326,528 bytes) in `/sd/rct` and `/sd/apps/com.annejan.rct`. This pair was built after run snd8 from the
 same source and was not run. `start.txt` names Bumbly Beach; the volume file says 15 %. The same two files
-are in the hand-over folder `~/Projects/tanmatsu-rct-store/com.annejan.rct/` (sha256 6b594a62… and
+are in the hand-over folder `~/Projects/store-releases/rct/com.annejan.rct/` (sha256 6b594a62… and
 24e5d58e…); they were built before this commit, so the build's name in them ends in `-dirty`. The
 owner's CI builds the pair that is published.
 
@@ -556,7 +556,7 @@ app passes none of it on, as before.
 
 ## Release 0.1.0, prepared (2026-12-26)
 
-Not published: no remote, no push, no tag. The hand-over is `~/Projects/tanmatsu-rct-store/` (the store
+Not published: no remote, no push, no tag. The hand-over is `~/Projects/store-releases/rct/` (the store
 entry, release notes, pull request text, and `OWNER-COMMANDS.md` with the commands in order).
 
 - `make build DEVICE=tanmatsu RELEASE=1`: app 721,088 bytes (12 AppFS pages), `rct.plg` 5,325,696 bytes,
@@ -953,7 +953,7 @@ window that counted on the blanket flag for a see-through part.
   (5,343,776 bytes). `last.txt` is renamed while a park loads and written again when it is on the panel.
 - Built, not yet on the badge: the debug pair and the release pair with the music fix
   (`build/tanmatsu`, `build/tanmatsu-release`; the release pair is also in
-  `~/Projects/tanmatsu-rct-store/com.annejan.rct/`).
+  `~/Projects/store-releases/rct/com.annejan.rct/`).
 - Ready to run: `host/scripts/m1.txt` (90 s: does the count of music files asked for drop),
   `soak1..3.txt` with `autotest2400.txt` (35 minutes: Bumbly Beach, New Game to Forest Frontiers, a save,
   a load of `bb-test.sv6`), and `data.txt` = `rct2` for the RollerCoaster Tycoon 2 folder on the card
